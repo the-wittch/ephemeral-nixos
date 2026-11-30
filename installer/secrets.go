@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 var secretLabels = []string{"Passphrase", "Again", "Password", "Again"}
@@ -14,12 +15,18 @@ func (m model) secretErr(i int) error {
 	v := func(i int) string { return m.secretIn[i].Value() }
 	switch i {
 	case 0:
-		return checkPassphrase(v(0), "")
+		if err := checkPassphrase(v(0), ""); err != nil {
+			return err
+		}
+		return m.handheldErr(v(0))
 	case 1:
 		if v(1) == "" {
 			return errors.New("type the passphrase again")
 		}
-		return checkPassphrase(v(0), v(1))
+		if err := checkPassphrase(v(0), v(1)); err != nil {
+			return err
+		}
+		return m.handheldErr(v(0))
 	case 2:
 		return checkPassword(v(2), "")
 	default:
@@ -116,7 +123,21 @@ func (m model) viewSecrets(w int) ([]string, string) {
 		out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("This screen can't switch to "+m.a.Layout+", but you'll type it with "+m.a.Layout+" at boot."),
 			"     "+sSub.Render("Use characters that are in the same place on both keyboards."))
 	}
-	out = append(out, "   "+sSub.Render("A few random words are easy to type and hard to guess."))
+	if m.a.Desktop == "handheld" {
+		switch {
+		case m.padTyping:
+			out = append(out, "   "+sCursor.Render(" Typing with the controller ")+"  "+
+				sText.Render("press your buttons, ")+sBold.Render("View")+sText.Render(" deletes, ")+
+				sBold.Render("Menu")+sText.Render(" finishes"))
+		case m.padUsed && m.onPassphrase():
+			out = append(out, "   "+sText.Render("Press ")+sBold.Render("Y")+
+				sText.Render(" to type it with the controller, as you will at boot."))
+		}
+		out = append(out, "   "+sText.Render("Twelve or more presses of these, the only ones the controller has at boot:"))
+		out = append(out, buttonTable(usableButtons(rules.handheld, m.vendor), w-5)...)
+	} else {
+		out = append(out, "   "+sSub.Render("A few random words are easy to type and hard to guess."))
+	}
 	out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("It can't be recovered. Keep it somewhere other than this computer."), "")
 	out = append(out, m.gap()...)
 	out = append(out, sBold.Render("Login password")+"  "+sSub.Render("for "+m.a.Username))
@@ -124,4 +145,43 @@ func (m model) viewSecrets(w int) ([]string, string) {
 	out = append(out, field(2)...)
 	out = append(out, field(3)...)
 	return out, fieldHints(m.secretFocus == len(m.secretIn)-1)
+}
+
+func (m model) handheldErr(s string) error {
+	if m.a.Desktop != "handheld" {
+		return nil
+	}
+	return checkHandheldPassphrase(s, usableButtons(rules.handheld, m.vendor))
+}
+
+// The button table in even columns, each button with what it types, as many columns as fit.
+func buttonTable(buttons []handheldButton, w int) []string {
+	name := func(b handheldButton) string {
+		if b.Only != "" {
+			return b.Button + " (" + b.Only + ")"
+		}
+		return b.Button
+	}
+	widest := 0
+	for _, b := range buttons {
+		widest = max(widest, lipgloss.Width(name(b)))
+	}
+	cell := widest + 6
+	cols := max(min((w-5)/cell, 4), 1)
+	rows := (len(buttons) + cols - 1) / cols
+	var out []string
+	for r := range rows {
+		line := "     "
+		// down each column first, as the docs' table reads
+		for c := range cols {
+			i := c*rows + r
+			if i >= len(buttons) {
+				break
+			}
+			b := buttons[i]
+			line += sText.Render(padRight(name(b), widest)) + "  " + sMauve.Bold(true).Render(b.Character) + "   "
+		}
+		out = append(out, strings.TrimRight(line, " "))
+	}
+	return out
 }
