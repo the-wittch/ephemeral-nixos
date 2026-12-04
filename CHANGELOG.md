@@ -2,6 +2,12 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
 
+## 3.17.0
+
+### Changed
+
+- New installs are NixOS 26.11, the stable release, rather than unstable.
+
 ## 3.16.0
 
 ### Changed
