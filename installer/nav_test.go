@@ -134,7 +134,7 @@ func TestFullInstallFlow(t *testing.T) {
 	if len(m.a.Apps) != 1 || m.a.Apps[0] != "zed" {
 		t.Errorf("apps: %v", m.a.Apps)
 	}
-	if m.a.Disk != "/dev/nvme0n1" || m.a.Desktop != "plasma" || m.a.Profile != "full" {
+	if m.a.Disk != "/dev/nvme0n1" || m.a.Desktop != "umbriel" || m.a.Profile != "full" {
 		t.Errorf("answers: %+v", m.a)
 	}
 	if m.a.Passphrase != "correct horse" || m.a.Password != "pw" {
@@ -146,7 +146,7 @@ func TestBackKeepsAnswers(t *testing.T) {
 	m := newTestModel(t)
 	m = press(t, m, enter, enter, down, enter)
 	wantStep(t, m, stRegion)
-	if m.a.Desktop != "gnome" {
+	if m.a.Desktop != "plasma" {
 		t.Fatalf("desktop: %q", m.a.Desktop)
 	}
 	m = press(t, m, esc)
@@ -191,7 +191,7 @@ func TestChangeFromReviewComesBack(t *testing.T) {
 	wantStep(t, m, stDesktop)
 	m = press(t, m, down, down, enter)
 	wantStep(t, m, stReview)
-	if m.a.Desktop != "niri" {
+	if m.a.Desktop != "gnome" {
 		t.Errorf("desktop: %q", m.a.Desktop)
 	}
 }
@@ -530,12 +530,12 @@ func TestAppDefaultsAndDesktops(t *testing.T) {
 	m = toInstallType(t, m)
 	m = press(t, m, enter, enter)
 	wantStep(t, m, stApps)
-	if m.a.Desktop != "plasma" {
-		t.Fatalf("the test expects plasma, got %q", m.a.Desktop)
+	if m.a.Desktop != "umbriel" {
+		t.Fatalf("the test expects umbriel, got %q", m.a.Desktop)
 	}
 	for _, a := range m.appsIn("Utilities") {
-		if a.ID == "tweaks" {
-			t.Error("a GNOME app is offered on Plasma")
+		if a.ID == "tweaks" || a.ID == "discover" {
+			t.Errorf("%s, for another desktop, is offered on Umbriel", a.Label)
 		}
 	}
 

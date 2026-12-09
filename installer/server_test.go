@@ -16,7 +16,7 @@ const (
 	otherKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJq3S2DS9yNDqYV0EZJy1yVExmn2JqP6m0ZDp6mGmXn"
 )
 
-// welcome to Machine on a plasma or headless full install, the defaults otherwise
+// welcome to Machine on an Umbriel or headless full install, the defaults otherwise
 func toServer(t *testing.T, m model, headless bool) model {
 	t.Helper()
 	m = press(t, m, enter, enter)

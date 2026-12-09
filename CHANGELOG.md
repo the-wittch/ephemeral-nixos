@@ -2,6 +2,12 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
 
+## 3.18.0
+
+### Changed
+
+- Umbriel is the desktop picked unless you choose another, on the screens and with plain prompts. An unattended install without `desktop` gets Umbriel too.
+
 ## 3.17.1
 
 ### Changed

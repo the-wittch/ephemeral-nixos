@@ -89,7 +89,7 @@ type answers struct {
 
 func defaultAnswers() answers {
 	return answers{
-		Desktop: "plasma", Nvidia: "none", Layout: "us", Locale: "en_US.UTF-8", Timezone: "UTC",
+		Desktop: "umbriel", Nvidia: "none", Layout: "us", Locale: "en_US.UTF-8", Timezone: "UTC",
 		Profile: "full", OpenSnitch: true, Vault: "Personal", DNS: "none",
 		Hostname: "nixos", Username: "nixuser", Swap: "4G",
 	}
