@@ -6,7 +6,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 ### Changed
 
-- New installs get config [v6.4.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+- New installs get config [v6.5.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
 
 ## 3.18.0
 
