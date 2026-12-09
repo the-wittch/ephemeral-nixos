@@ -1,5 +1,5 @@
 # Pinned install target.
-# Installers: TAG=v3.18.0 EXPECTED_REV=<COMMIT> (see README).
+# Installers: TAG=v3.18.1 EXPECTED_REV=<COMMIT> (see README).
 
-TAG=v3.18.0
-COMMIT=244794350b50517767f9db99823990f10946bb72
+TAG=v3.18.1
+COMMIT=69cacac5a45a9bdc4a80c8d97f9f8fc4c894a019
