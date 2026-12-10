@@ -6,6 +6,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 ### Changed
 
+- New installs get config [v6.7.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
 - The screens and the ISO's console take the website's colours, the same ones the installed system now uses, instead of Catppuccin Mocha. They come from the config release the installer pins, and a test fails the build if the screens drift from them.
 - The install instructions have a pinned, commit-checked command for installing without the menus, next to the one with them. The `main` route says plainly that no release has tested it.
 - The screens and the closing message name the commands as the installed system does, `ephemeral apps`, `ephemeral setup`, `ephemeral doctor`, rather than the older `ephemeral-apps` style names, which still work.
