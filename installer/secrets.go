@@ -108,6 +108,10 @@ func (m model) viewSecrets(w int) ([]string, string) {
 	out = append(out, m.gap()...)
 	out = append(out, field(0)...)
 	out = append(out, field(1)...)
+	// a warning only: enter still goes on
+	if weak := weakPassphrase(m.secretIn[0].Value()); weak != "" && m.secretErr(0) == nil {
+		out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("Easy to guess: "+weak+"."))
+	}
 	out = append(out, m.gap()...)
 	switch {
 	case m.liveLayout == m.a.Layout && m.a.Layout != "us":

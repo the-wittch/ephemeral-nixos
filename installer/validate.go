@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The rules are the config's, from the contract; only what to say when an answer breaks one is
@@ -159,4 +161,44 @@ func checkCustomDNS(s string) error {
 		}
 	}
 	return nil
+}
+
+// the words a guesser tries first, before anything clever; with digits and symbols taken off
+var commonPasswords = map[string]bool{
+	"password": true, "passwort": true, "motdepasse": true, "contraseña": true, "qwerty": true,
+	"qwertyuiop": true, "azerty": true, "qwertz": true, "letmein": true, "welcome": true,
+	"iloveyou": true, "admin": true, "administrator": true, "login": true, "secret": true,
+	"dragon": true, "monkey": true, "sunshine": true, "princess": true, "football": true,
+	"baseball": true, "superman": true, "batman": true, "master": true, "shadow": true,
+	"trustno": true, "abc": true, "abcdef": true, "changeme": true, "default": true,
+	"linux": true, "nixos": true, "ubuntu": true, "root": true, "toor": true, "user": true,
+	"ephemeral": true, "computer": true, "laptop": true, "encryption": true, "luks": true,
+}
+
+// why a passphrase that's allowed is still easy to guess, or "" when it isn't; it only warns, since
+// the disk's key derivation makes each guess slow and the choice is the user's
+func weakPassphrase(s string) string {
+	core := strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) {
+			return r
+		}
+		return -1
+	}, s))
+	switch {
+	case s == "":
+		return ""
+	case core == "" || commonPasswords[core] || len(uniqueRunes(s)) <= 3:
+		return "this is among the first a guesser tries"
+	case utf8.RuneCountInString(s) < 12:
+		return "short ones are guessed sooner; 12 characters or more is safer"
+	}
+	return ""
+}
+
+func uniqueRunes(s string) map[rune]bool {
+	seen := map[rune]bool{}
+	for _, r := range s {
+		seen[r] = true
+	}
+	return seen
 }

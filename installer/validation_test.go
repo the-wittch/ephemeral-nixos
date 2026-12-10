@@ -139,3 +139,22 @@ func TestNoCoreDumps(t *testing.T) {
 		t.Errorf("the process is still dumpable (%d, %v)", v, errno)
 	}
 }
+
+func TestAGuessablePassphraseIsOnlyWarnedAbout(t *testing.T) {
+	for _, s := range []string{"password", "Password1!", "12345678", "aaaaaaaa", "qwerty2024", "NixOS!2026"} {
+		if checkPassphrase(s, "") != nil {
+			t.Errorf("%q was refused; it should only be warned about", s)
+		}
+		if !strings.Contains(weakPassphrase(s), "first a guesser tries") {
+			t.Errorf("%q: %q", s, weakPassphrase(s))
+		}
+	}
+	if !strings.Contains(weakPassphrase("k7#Qm2pX"), "12 characters") {
+		t.Errorf("a short random one: %q", weakPassphrase("k7#Qm2pX"))
+	}
+	for _, s := range []string{"correct horse battery staple", "tram-violin-oyster-plum", ""} {
+		if w := weakPassphrase(s); w != "" {
+			t.Errorf("%q: %q", s, w)
+		}
+	}
+}
