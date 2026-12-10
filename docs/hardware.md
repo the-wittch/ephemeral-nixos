@@ -5,7 +5,7 @@
 | **Tested at every release** | an x86_64 UEFI virtual machine (QEMU/KVM): install, unlock, boot, both profiles, and each desktop to its login screen |
 | **Tested by hand** | two laptops; Secure Boot with TPM and PIN unlock on a Framework |
 | **Expected to work, not tested** | other x86_64 UEFI PCs whose hardware NixOS supports: Intel and AMD processors and graphics, NVMe and SATA disks, and the Wi-Fi and Bluetooth chips NixOS's redistributable firmware covers |
-| **Works, with limits** | NVIDIA cards (the installer asks which driver; untested); laptops with two GPUs (need PRIME in a module of your own); Thunderbolt and USB4 devices (approved once); Secure Boot (needs Setup Mode, and some firmware hides its variables from Linux) |
+| **Works, with limits** | NVIDIA cards (the installer asks which driver; on laptops the card's memory is kept across suspend; untested); laptops with two GPUs (need PRIME in a module of your own); Thunderbolt and USB4 devices (approved once); Secure Boot (needs Setup Mode, and some firmware hides its variables from Linux) |
 | **Not supported** | legacy BIOS boot, anything but x86_64, dual boot, and hibernation, which the kernel image protection rules out |
 
 ## Required
@@ -19,7 +19,7 @@
 
 - **Every release:** CI installs from the ISO's live system onto a QEMU/KVM virtual machine with UEFI, then unlocks and boots the installed disk. The ISO itself is booted to the installer's first screen before it's published. The config's boot tests also boot both profiles in a VM.
 - **By hand:** the maintainer has installed from the ISO on two laptops, and run Secure Boot with unlocking by TPM and PIN on a Framework laptop.
-- **Not tested:** NVIDIA drivers, laptops with two GPUs, and Wi-Fi in a VM (CI checks only that the ISO has what Wi-Fi needs).
+- **Not tested:** NVIDIA drivers and their suspend and resume, laptops with two GPUs, and Wi-Fi in a VM (CI checks only that the ISO has what Wi-Fi needs).
 
 If yours works or doesn't, an [issue](https://github.com/the-wittch/ephemeral-nixos/issues/new/choose) with the output of `lspci -nn` helps the next person.
 

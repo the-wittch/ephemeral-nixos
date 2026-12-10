@@ -2,6 +2,13 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
 
+## 3.20.0
+
+### Changed
+
+- New installs get config [v6.8.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+- The passphrase screen warns, without refusing, when the disk passphrase is shorter than 12 characters or is one a guesser tries first, such as a common word with digits on the end, and suggests a few random words.
+
 ## 3.19.0
 
 ### Changed
