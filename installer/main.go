@@ -56,7 +56,6 @@ func main() {
 	noEffects := flag.Bool("no-effects", false, "no animations; EPHEMERAL_NO_EFFECTS=1 does the same")
 	flag.Parse()
 	cfg.flakeRoot = filepath.Clean(filepath.Join(cfg.scriptsDir, ".."))
-	cfg.forceDisk = os.Getenv("FORCE_DISK") == "1"
 	cfg.effects = !*noEffects && os.Getenv("EPHEMERAL_NO_EFFECTS") != "1"
 	cfg.version = version
 

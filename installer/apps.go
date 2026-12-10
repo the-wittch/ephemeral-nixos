@@ -65,7 +65,7 @@ func (m model) appsIn(cat string) []app {
 }
 
 // Each word of the search has to start a word of the app's name or description, as in
-// ephemeral-apps, so "scan" finds a network scanner and not every name with s, c, a and n in it.
+// ephemeral apps, so "scan" finds a network scanner and not every name with s, c, a and n in it.
 func appMatches(a app, query string) bool {
 	split := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
@@ -173,12 +173,12 @@ func (m model) viewApps(w int) ([]string, string) {
 	out := m.header(w)
 	if m.catalogLoading {
 		out = append(out, m.spin()+sText.Render(" Loading the app list. The first time takes a few minutes."), "",
-			sSub.Render("You can skip this and pick apps after the install with ephemeral-apps."))
+			sSub.Render("You can skip this and pick apps after the install with ephemeral apps."))
 		return out, hint("enter", "skip", "esc", "back")
 	}
 	if m.catalogErr != nil || len(m.catalog) == 0 {
 		out = append(out, sText.Render("The app list didn't load, so there's nothing to pick here."), "",
-			sSub.Render("Try again, or go on and pick apps after the install with ephemeral-apps."),
+			sSub.Render("Try again, or go on and pick apps after the install with ephemeral apps."),
 			sSub.Render("The full error is in "+uiLogPath()+"."))
 		return out, hint("r", "try again", "enter", "next step", "esc", "back")
 	}
@@ -195,11 +195,11 @@ func (m model) viewApps(w int) ([]string, string) {
 	}
 	// on a short screen the categories and the panel come first; each category shows its own count
 	if len(out)+2+len(cats)+appPanel <= m.bodyRows() {
-		intro := sSub.Render("Some are ticked to start with. Change any of them later with ephemeral-apps.")
+		intro := sSub.Render("Some are ticked to start with. Change any of them later with ephemeral apps.")
 		if m.a.Desktop == "none" {
-			intro = sSub.Render("Without a desktop, only terminal apps. Change them later with ephemeral-apps.")
+			intro = sSub.Render("Without a desktop, only terminal apps. Change them later with ephemeral apps.")
 		}
-		picked := sMauve.Render(fmt.Sprintf("%d picked", count))
+		picked := sAccent.Render(fmt.Sprintf("%d picked", count))
 		out = append(out, intro+spaces(max(w-lipgloss.Width(intro)-lipgloss.Width(picked), 2))+picked, "")
 	}
 
@@ -207,7 +207,7 @@ func (m model) viewApps(w int) ([]string, string) {
 	var left []string
 	if m.appSearching {
 		apps = m.searchResults()
-		left = append(left, sMauve.Render(" / ")+m.appQuery.View(), "")
+		left = append(left, sAccent.Render(" / ")+m.appQuery.View(), "")
 	}
 	for i, c := range cats {
 		n := 0
@@ -227,7 +227,7 @@ func (m model) viewApps(w int) ([]string, string) {
 		case i == m.appCat && m.appPane == 0:
 			left = append(left, sCursor.Render(" "+g.cursor+" "+text+" "))
 		case i == m.appCat:
-			left = append(left, sMauve.Render(" "+g.cursor+" "+text+" "))
+			left = append(left, sAccent.Render(" "+g.cursor+" "+text+" "))
 		default:
 			left = append(left, "   "+sText.Render(text)+" ")
 		}

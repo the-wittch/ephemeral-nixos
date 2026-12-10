@@ -213,7 +213,7 @@ func (m model) viewOptions(w int) ([]string, string) {
 			}
 		case optDNS:
 			c := dnsChoices()[m.a.dnsChoice()]
-			head, desc = sText.Render(padRight("DNS", 13))+sMauve.Render("< ")+sText.Render(c.label)+sMauve.Render(" >"), c.desc
+			head, desc = sText.Render(padRight("DNS", 13))+sAccent.Render("< ")+sText.Render(c.label)+sAccent.Render(" >"), c.desc
 		case optControlDID:
 			indent = 8
 			head, desc = sText.Render(padRight("Resolver id", 13))+m.controldIn.View(), "the part before .dns.controld.com in your endpoint's DNS-over-TLS address"
@@ -240,7 +240,7 @@ func (m model) viewOptions(w int) ([]string, string) {
 		}
 		cursor := spaces(indent)
 		if focused {
-			cursor = spaces(indent-3) + sMauve.Render(g.cursor+"  ")
+			cursor = spaces(indent-3) + sAccent.Render(g.cursor+"  ")
 		}
 		out = append(out, cursor+head, spaces(indent+4)+sSub.Render(truncate(desc, w-indent-4)))
 		if err != nil {

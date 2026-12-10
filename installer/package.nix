@@ -25,6 +25,8 @@
   contract,
   # what the config says about each value in testdata/validation.json, for the tests
   verdicts,
+  # the config's design tokens, which theme.go's colours are tested against
+  tokens,
 }:
 let
   # copies, so it doesn't carry all of glibcLocales and xkeyboard-config
@@ -54,7 +56,7 @@ buildGoModule {
   env.CGO_ENABLED = "0";
   ldflags = [ "-X main.version=v${version}" ];
   preCheck = ''
-    export EPHEMERAL_CONTRACT=${contract} EPHEMERAL_VERDICTS=${verdicts}
+    export EPHEMERAL_CONTRACT=${contract} EPHEMERAL_VERDICTS=${verdicts} EPHEMERAL_TOKENS=${tokens}
   '';
   nativeBuildInputs = [ makeWrapper ];
 

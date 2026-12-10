@@ -21,8 +21,10 @@ func (m *model) placeDiskCursor() {
 	m.listCursor[stDisk] = cur
 }
 
+// The screens never offer a disk install.sh would refuse. FORCE_DISK is install.sh's alone, and
+// the screens don't pass it on (inheritedEnv), so honouring it here only failed at the very end.
 func (m model) diskUsable(d disk) bool {
-	return !(d.InUse || d.Installer || d.Member != "") || m.cfg.forceDisk
+	return !(d.InUse || d.Installer || d.Member != "")
 }
 
 func (m model) keyDisk(k tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -78,7 +80,7 @@ func (m model) viewDisk(w int) ([]string, string) {
 		}
 	}
 	if cur < 0 {
-		out = append(out, "", sYellow.Render(g.warn+" No disk can be used. Unmount the one to install on, or start with FORCE_DISK=1."))
+		out = append(out, "", sYellow.Render(g.warn+" No disk can be used. Close what's open on the one to install on; the troubleshooting page says how."))
 		return out, hint("esc", "back")
 	}
 	d := m.disks[cur]

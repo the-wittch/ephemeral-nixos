@@ -82,9 +82,6 @@ func TestStorageMemberIsRefused(t *testing.T) {
 		if (model{}).diskUsable(d) != (want == "") {
 			t.Errorf("%s: usable %v", fstype, !(want == ""))
 		}
-		if !(model{cfg: config{forceDisk: true}}).diskUsable(d) {
-			t.Errorf("%s: FORCE_DISK doesn't allow it", fstype)
-		}
 	}
 }
 

@@ -2,6 +2,19 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
 
+## 3.19.0
+
+### Changed
+
+- The screens and the ISO's console take the website's colours, the same ones the installed system now uses, instead of Catppuccin Mocha. They come from the config release the installer pins, and a test fails the build if the screens drift from them.
+- The install instructions have a pinned, commit-checked command for installing without the menus, next to the one with them. The `main` route says plainly that no release has tested it.
+- The screens and the closing message name the commands as the installed system does, `ephemeral apps`, `ephemeral setup`, `ephemeral doctor`, rather than the older `ephemeral-apps` style names, which still work.
+
+### Fixed
+
+- [Manual install](docs/manual-install.md) checks the disk `settings.json` names and only erases it when the check passes. Before, the check took a disk name of its own and the erase was a separate command, so a refused or mistyped disk didn't stop it.
+- The disk screen no longer offers a disk in use, an installer stick or part of LVM, ZFS or RAID when started with `FORCE_DISK=1`. The screens never passed it on, so `install.sh` refused that disk after every question had been answered. `FORCE_DISK=1` still works for `bootstrap.sh` and `install.sh`, as [Unattended installs](docs/unattended.md) says.
+
 ## 3.18.3
 
 ### Changed

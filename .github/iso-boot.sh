@@ -4,8 +4,14 @@
 set -euo pipefail
 
 iso=${1:?usage: iso-boot.sh <iso>}
-[[ -f $iso ]] || { echo "no file $iso" >&2; exit 2; }
-[[ -w /dev/kvm ]] || { echo "needs /dev/kvm" >&2; exit 2; }
+[[ -f $iso ]] || {
+  echo "no file $iso" >&2
+  exit 2
+}
+[[ -w /dev/kvm ]] || {
+  echo "needs /dev/kvm" >&2
+  exit 2
+}
 
 work=$(mktemp -d)
 ovmf=$(nix build --inputs-from path:. nixpkgs#OVMF.fd --no-link --print-out-paths)/FV

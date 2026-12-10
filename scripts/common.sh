@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
 info() { echo "==> $*"; }
 
 # scripts/nix.conf, which the screens read too; bootstrap.sh and bootstrap-tui.sh keep a copy, since
@@ -164,13 +167,13 @@ setup_mode() {
 }
 
 validate_flake_attr() {
-  [[ $1 =~ ^[a-zA-Z][a-zA-Z0-9_-]*$ ]] \
-    || die "invalid FLAKE_ATTR: $1"
+  [[ $1 =~ ^[a-zA-Z][a-zA-Z0-9_-]*$ ]] ||
+    die "invalid FLAKE_ATTR: $1"
 }
 
 require_uefi() {
-  [[ -d /sys/firmware/efi ]] \
-    || die "this PC started in legacy BIOS mode, and Ephemeral Nix needs UEFI. Restart, open the firmware settings, and boot the USB stick in UEFI mode. In a VM, turn on UEFI (OVMF)"
+  [[ -d /sys/firmware/efi ]] ||
+    die "this PC started in legacy BIOS mode, and Ephemeral Nix needs UEFI. Restart, open the firmware settings, and boot the USB stick in UEFI mode. In a VM, turn on UEFI (OVMF)"
 }
 
 # Undoes what an earlier attempt left mounted or open, as recorded in $STATE, and nothing else.

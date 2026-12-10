@@ -29,6 +29,7 @@ The installer keeps no copy of what the config owns. It reads it from the config
 | each menu: the desktops, NVIDIA drivers, profiles and DNS choices, in order, with their names and descriptions | the `settings-contract` package | the screens' menus and the plain prompts in `install.sh`, which builds the contract from `flake.lock` when the screens haven't passed it |
 | the apps and which are ticked | the `app-catalog` package | the screens' app list and `apps.json` |
 | the wallpaper and the welcome screen's snowflake | the `wallpaper` and `welcome-logo` packages | the ISO's boot splash and the welcome screen |
+| the colours | the `design-tokens` package, and `modules/branding/tokens.json` in its source | the screens' colours, which `theme_test.go` checks against it, and the ISO's console palette |
 | the disk layout | the machine's `disko.devices` | `install.sh` builds disko's script from it |
 
 What the installer keeps of its own: the wording of its other questions and its errors, and its disk checks. The screens find the NVIDIA card and fingerprint reader and identify the disk by running the same functions in `scripts/common.sh` that `install.sh` runs. A few things it has to repeat: the partition labels and `cryptroot`, needed before anything is staged; the Nix settings in the bootstrap scripts, which run before there is a clone; and the settings keys `install.sh` writes and `--answers` reads. `checks.contract` fails when any of them disagree with the pinned config release or with `scripts/nix.conf`.
@@ -48,7 +49,7 @@ What the installer keeps of its own: the wording of its other questions and its 
 3. **What gets erased is the disk that was confirmed.** Its serial, WWN, size, model and physical path are recorded when it's confirmed, and checked again right before erasing.
 4. **Only one install runs at a time.** `install.sh` holds a lock for as long as it and everything it started are running.
 5. **The installer only undoes what it recorded opening.** `teardown` closes the swap file, the mount and `cryptroot` from an earlier attempt on the recorded disk, and refuses anything else.
-6. **No check is weakened to make installing easier.** An override, such as `FORCE_DISK` or `ALLOW_SAME_PARTLABELS`, is explicit, named after what it allows, and documented.
+6. **No check is weakened to make installing easier.** An override, such as `FORCE_DISK` or `ALLOW_SAME_PARTLABELS`, is explicit, named after what it allows, and documented. Overrides are `install.sh`'s alone: the screens never offer what it would refuse, so nothing is found out only after every question.
 7. **A failure says how far the install got**: nothing changed yet, the disk half formatted, or the disk formatted and mounted at `/mnt`. Trying again starts over safely from any of them.
 8. **Logs are kept.** The attempt before is kept as `.1`, and a log never holds the passphrase or the password.
 9. **The passphrase goes to `install.sh` only on its own file descriptor, which is read and closed before anything else runs, and from there only to disko; the password goes only as a hash.** `install.sh`'s standard input is empty in the screens, so a question it asks by mistake stops the install instead of taking the passphrase as its answer.

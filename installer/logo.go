@@ -68,13 +68,13 @@ func renderLogo(rows [][]cell, frame, age int, effects bool) string {
 			var col lipgloss.TerminalColor
 			switch {
 			case flash && (frame+i+j)%2 == 0:
-				col = cMauve
+				col = cAccent
 			case flash:
 				col = cBlue
 			case truecolor:
 				col = lipgloss.Color("#" + hex2(c.r) + hex2(c.g) + hex2(c.b))
 			case c.r > c.g:
-				col = cMauve
+				col = cAccent
 			default:
 				col = cBlue
 			}

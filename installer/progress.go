@@ -262,9 +262,9 @@ func (m model) viewEnd(w int) ([]string, string) {
 		}
 		out = append(out, sSub.Render("After the first login"))
 		for _, c := range [][2]string{
-			{"ephemeral-apps", "pick more apps"},
-			{"ephemeral-setup", "change the options from this install"},
-			{"ephemeral-help", "every command this system adds"},
+			{"ephemeral apps", "pick more apps"},
+			{"ephemeral setup", "change the options from this install"},
+			{"ephemeral", "every command this system adds"},
 		} {
 			out = append(out, "   "+sBlue.Render(padRight(c[0], 18))+sText.Render(c[1]))
 		}

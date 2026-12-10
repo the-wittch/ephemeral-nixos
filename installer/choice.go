@@ -102,7 +102,7 @@ func (m model) viewChoice(w int) ([]string, string) {
 	case stGraphics:
 		out = append(out, sSub.Render("The driver is compiled during the install, which adds a few minutes."))
 	case stType:
-		out = append(out, sSub.Render("Small can be turned into Full at any time with ephemeral-setup."))
+		out = append(out, sSub.Render("Small can be turned into Full at any time with ephemeral setup."))
 	}
 	return out, hint("enter", "choose", "↑↓", "move", "esc", "back")
 }
