@@ -13,7 +13,7 @@ This repo is the installer and nothing else. Its `flake.nix`, shown in the [READ
 | `modules/iso.nix` | the Ephemeral Nix ISO: the installer on the minimal NixOS ISO, in Catppuccin colours. Its live system is `flake.modules.nixos.iso` |
 | `modules/tests/install.nix`, `tests/install/` | the end-to-end test: boots the ISO's live system offline, installs from its read-only copy of the scripts, then boots the disk it wrote |
 
-On every pull request, CI runs the secret scan, the link check (the config's `check-links`), actionlint and zizmor on the workflows, shellcheck, nixfmt, the Go tests and `govulncheck`, and two checks of its own:
+On every pull request, CI runs the secret scan, the link check (the config's `check-links`), actionlint and zizmor on the workflows, shellcheck, shfmt (`-i 2 -ci`, as in the config), nixfmt, the Go tests and `govulncheck`, and two checks of its own:
 
 - `scripts` runs `common.sh`'s checks and `teardown` against fake `lsblk`, `findmnt` and `cryptsetup`, so what they refuse and what they undo is tested without a disk.
 - `contract` compares the few names the installer repeats with the config release it pins.

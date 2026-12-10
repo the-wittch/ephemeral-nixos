@@ -8,7 +8,10 @@ if [[ -n $src && -f $src && $src != /dev/fd/* ]]; then
   SCRIPT_DIR=$(cd "$(dirname "$src")" && pwd)
 fi
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
 info() { echo "==> $*"; }
 
 if [[ -n $SCRIPT_DIR && -f $SCRIPT_DIR/common.sh ]]; then
@@ -61,8 +64,8 @@ if [[ -z $FLAKE_ROOT ]]; then
 
   FLAKE_ROOT=$(mktemp -d /tmp/nixos-flake.XXXXXX)
   info "cloning $REPO_URL (ref $BRANCH) → $FLAKE_ROOT"
-  git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$FLAKE_ROOT" \
-    || die "git clone failed (check URL/tag/branch and network)"
+  git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$FLAKE_ROOT" ||
+    die "git clone failed (check URL/tag/branch and network)"
 fi
 
 [[ -f $FLAKE_ROOT/scripts/install.sh ]] || die "install.sh missing in clone"
@@ -72,11 +75,11 @@ fi
 
 # checked here, not by code from the clone being checked
 if [[ -n $EXPECTED_REV ]]; then
-  [[ $EXPECTED_REV =~ ^[0-9a-fA-F]{40}$ ]] \
-    || die "EXPECTED_REV must be the full 40-character commit hash"
+  [[ $EXPECTED_REV =~ ^[0-9a-fA-F]{40}$ ]] ||
+    die "EXPECTED_REV must be the full 40-character commit hash"
   got=$(git -C "$FLAKE_ROOT" rev-parse HEAD)
-  [[ $got == "${EXPECTED_REV,,}" ]] \
-    || die "git rev mismatch: got $got, expected $EXPECTED_REV. Refusing to install."
+  [[ $got == "${EXPECTED_REV,,}" ]] ||
+    die "git rev mismatch: got $got, expected $EXPECTED_REV. Refusing to install."
   info "verified git rev $got"
 else
   info "warning: $BRANCH isn't checked against a commit; for that, set TAG and EXPECTED_REV as in the README"

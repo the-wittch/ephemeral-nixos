@@ -7,12 +7,12 @@
   ...
 }:
 let
-  mocha = {
-    base = "1e1e2e";
-    mauve = "cba6f7";
-    blue = "89b4fa";
-    red = "f38ba8";
-  };
+  # the config release's design tokens, which the screens' colours (installer/theme.go) are tested
+  # against, so the console shows the same ones
+  tokens = lib.importJSON "${inputs.ephemeral}/modules/branding/tokens.json";
+  hex = c: lib.removePrefix "#" c.dark;
+  t = name: hex tokens.terminal.${name};
+  s = name: hex tokens.surfaces.${name};
 
   live =
     { pkgs, ... }:
@@ -33,23 +33,26 @@ let
       console.font = "ter-v24n";
       console.packages = [ pkgs.terminus_font ];
 
+      # the slots theme.go's 16-colour numbers name. Slot 8 is both dim text and a selected
+      # row's background there, so it's faint: dim text has to stay readable, and the selected
+      # row also has the cursor in the accent
       console.colors = [
-        mocha.base
-        mocha.red
-        "a6e3a1"
-        "f9e2af"
-        mocha.blue
-        mocha.mauve
-        "94e2d5"
-        "bac2de"
-        "585b70"
-        mocha.red
-        "a6e3a1"
-        "f9e2af"
-        mocha.blue
-        mocha.mauve
-        "94e2d5"
-        "a6adc8"
+        (s "background")
+        (t "critical")
+        (t "success")
+        (t "warning")
+        (t "brandSecondary")
+        (t "brandPrimary")
+        (t "brandHighlight")
+        (s "text")
+        (t "faint")
+        (t "critical")
+        (t "success")
+        (t "warning")
+        (t "brandSecondary")
+        (t "brandPrimary")
+        (t "brandHighlight")
+        (t "muted")
       ];
 
       environment.etc."ephemeral-nixos".source = "${installer}/share/ephemeral-nixos";

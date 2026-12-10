@@ -63,7 +63,7 @@ func (m model) installBar(w int) string {
 		case i == glint:
 			b.WriteString(sBold.Render(g.barOn))
 		case i < filled:
-			b.WriteString(sMauve.Render(g.barOn))
+			b.WriteString(sAccent.Render(g.barOn))
 		default:
 			b.WriteString(sDim.Render(g.barOff))
 		}

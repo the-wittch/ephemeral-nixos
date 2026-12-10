@@ -42,7 +42,7 @@ var errNoMatch = errors.New("nothing matches")
 
 type config struct {
 	scriptsDir, flakeRoot, listsDir, logoPath, version string
-	dryRun, forceDisk, effects                         bool
+	dryRun, effects                                    bool
 }
 
 type model struct {

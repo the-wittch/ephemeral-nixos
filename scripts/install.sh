@@ -334,7 +334,11 @@ S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
 
 if [[ -n ${APPS// /} ]]; then
   # shellcheck disable=SC2086 # one app per word
-  printf '%s\n' $APPS | sort -u | sed 's/.*/  "&"/; $!s/$/,/' | { echo '['; cat; echo ']'; } >apps.json
+  printf '%s\n' $APPS | sort -u | sed 's/.*/  "&"/; $!s/$/,/' | {
+    echo '['
+    cat
+    echo ']'
+  } >apps.json
 fi
 
 [[ -s flake.lock ]] || die "flake.lock is missing; the installer pins a config release"
@@ -398,8 +402,8 @@ if [[ -n $HARDWARE_CONFIG ]]; then
   info "using $HARDWARE_CONFIG"
 elif command -v nixos-generate-config >/dev/null; then
   info "detecting hardware"
-  nixos-generate-config --no-filesystems --root /mnt --show-hardware-config >"$STAGE/hardware-configuration.nix" \
-    || die "nixos-generate-config failed"
+  nixos-generate-config --no-filesystems --root /mnt --show-hardware-config >"$STAGE/hardware-configuration.nix" ||
+    die "nixos-generate-config failed"
 else
   info "warning: no nixos-generate-config; using the generic hardware-configuration.nix"
 fi
@@ -450,7 +454,7 @@ fi
 
 (
   umask 077
-  printf '%s\n' "$HASH" > "/mnt/persist/passwords/${INSTALL_USERNAME}"
+  printf '%s\n' "$HASH" >"/mnt/persist/passwords/${INSTALL_USERNAME}"
 )
 chmod 600 "/mnt/persist/passwords/${INSTALL_USERNAME}"
 sync
@@ -502,10 +506,10 @@ cat <<EOF
 
 Installed. Remove the USB stick and reboot, unlock the disk, and log in as ${INSTALL_USERNAME}.
 After the first login:
-  ephemeral-doctor   check that everything is as it should be
-  ephemeral-apps     pick more apps
-  ephemeral-update   rebuild after a change, and get new releases
-  ephemeral-help     every command
+  ephemeral doctor   check that everything is as it should be
+  ephemeral apps     pick more apps
+  ephemeral update   rebuild after a change, and get new releases
+  ephemeral          every command
 
 EOF
 if [[ $SERVER == true ]]; then

@@ -24,7 +24,7 @@ fallback_plain() {
 [[ -t 0 && -t 1 ]] || fallback_plain "no terminal"
 
 info "building the installer (the first time takes a few minutes)"
-installer=$(nix build --no-link --print-out-paths "path:$FLAKE_ROOT#installer") \
-  || fallback_plain "couldn't build the installer"
+installer=$(nix build --no-link --print-out-paths "path:$FLAKE_ROOT#installer") ||
+  fallback_plain "couldn't build the installer"
 
 exec "$installer/bin/ephemeral-install" --scripts "$SCRIPT_DIR" "$@"

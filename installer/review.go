@@ -83,7 +83,7 @@ func (m model) reviewLines() []reviewLine {
 		}
 		lines = append(lines, reviewLine{"APPS", apps, stApps, false})
 	} else {
-		lines = append(lines, reviewLine{"INSTALL", "Small; the rest later with ephemeral-setup", stType, false})
+		lines = append(lines, reviewLine{"INSTALL", "Small; the rest later with ephemeral setup", stType, false})
 	}
 	lines = append(lines,
 		reviewLine{"MACHINE", m.a.Hostname + " · " + m.a.Username + " · " + m.a.Swap + " swap", stMachine, false},
@@ -179,7 +179,7 @@ func (m model) viewReview(w int) ([]string, string) {
 	prompt := "Type " + sRed.Bold(true).Render(name) + " to erase it and install:  "
 	box := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(cDim).Padding(0, 1).Width(w - 2)
 	if m.reviewFocus == 1 {
-		box = box.BorderForeground(cMauve)
+		box = box.BorderForeground(cAccent)
 	}
 	if !spaced {
 		out = append(out, "")

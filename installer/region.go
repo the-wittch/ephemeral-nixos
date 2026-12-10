@@ -61,7 +61,7 @@ func (m model) viewRegion(w int) ([]string, string) {
 	for i, p := range m.region {
 		label := padRight(p.label, 18)
 		if i == m.regionFocus {
-			out = append(out, sMauve.Render(" "+g.cursor+" "+label)+p.input.View())
+			out = append(out, sAccent.Render(" "+g.cursor+" "+label)+p.input.View())
 			for _, l := range p.listView(w - 21) {
 				out = append(out, spaces(21)+l)
 			}

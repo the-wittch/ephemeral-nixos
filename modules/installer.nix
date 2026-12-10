@@ -40,6 +40,7 @@ in
       installer = pkgs.callPackage ../installer/package.nix {
         inherit version contract verdicts;
         logo = inputs.ephemeral.packages.${pkgs.stdenv.hostPlatform.system}.welcome-logo;
+        tokens = inputs.ephemeral.packages.${pkgs.stdenv.hostPlatform.system}.design-tokens;
         source = lib.fileset.toSource {
           root = ../.;
           fileset = lib.fileset.unions [

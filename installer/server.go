@@ -220,7 +220,7 @@ func (m model) viewServer(w int) ([]string, string) {
 	}
 	cursor := func(i, indent int) string {
 		if i == m.serverFocus {
-			return spaces(indent-3) + sMauve.Render(g.cursor+"  ")
+			return spaces(indent-3) + sAccent.Render(g.cursor+"  ")
 		}
 		return spaces(indent)
 	}

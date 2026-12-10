@@ -74,9 +74,18 @@ curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.18.3/
 sudo env TAG=v3.18.3 EXPECTED_REV=8726fb784f0fd8716f7764003635815962f1b992 bash /tmp/bootstrap-tui.sh
 ```
 
+Without the menus, with plain questions instead; what those skip is at the end of the next section:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.18.3/scripts/bootstrap.sh -o /tmp/bootstrap.sh
+sudo env TAG=v3.18.3 EXPECTED_REV=8726fb784f0fd8716f7764003635815962f1b992 SWAP_SIZE=4G bash /tmp/bootstrap.sh /dev/vda
+```
+
 Release tags are signed, so GitHub shows them as Verified. [Weekly releases](docs/development.md) are tagged by CI and aren't signed. From v3.7.3 on, GitHub signs a record of every release's tag and files instead, which `gh release verify "$TAG" -R the-wittch/ephemeral-nixos` checks. Checking the commit hash as above works for every release.
 
 #### From main
+
+What's on `main` right now, which no release has put through the install test and the ISO check yet. Use it to try a change; otherwise install from a release.
 
 ```bash
 git clone https://github.com/the-wittch/ephemeral-nixos.git ~/nix
@@ -143,7 +152,7 @@ This repo is the installer and nothing else. Its `flake.nix` is the machine flak
 ```nix
 {
   inputs = {
-    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.6.0";
+    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.7.0";
     # the installer runs nixpkgs tools by name
     nixpkgs.follows = "ephemeral/nixpkgs";
   };
@@ -151,7 +160,9 @@ This repo is the installer and nothing else. Its `flake.nix` is the machine flak
 }
 ```
 
-Every module, the partition layout included, comes from that pinned release of the config repo; `flake.lock` pins the rest. Each installer release pins a tested config release. This repo's own `modules/` and `installer/` only hold the ISO, its installer screens and the install test, which machines never see.
+Every module, the partition layout included, comes from that pinned release of the config repo; `flake.lock` pins the rest. This repo's own `modules/` and `installer/` only hold the ISO, its installer screens and the install test, which machines never see.
+
+Each installer release installs one config release, the one in its `flake.nix`, which its changelog entry and release notes also name. That pairing has passed the install test, which installs it onto a VM disk and boots it; a release isn't tagged until it does. The installer only decides where a machine starts: from then on `ephemeral update` moves it to newer config releases, so an older installer is fine to install with, and the machine catches up at its first update.
 
 ## Wallpaper
 
@@ -159,11 +170,11 @@ The wallpaper and default user picture come from the [config repo](https://githu
 
 ## Documentation
 
+- [Hardware](docs/hardware.md): what's required, what's tested and what the installer detects
 - [Unattended installs](docs/unattended.md): every question answered ahead of time
+- [Manual install](docs/manual-install.md): the same steps without the scripts
 - [settings.json and unfree packages](docs/settings.md)
 - [Troubleshooting](docs/troubleshooting.md): install problems, and where to report them
-- [Manual install](docs/manual-install.md): the same steps without the scripts
-- [Hardware](docs/hardware.md): what's required, what's tested and what the installer detects
+- [The config's docs](https://github.com/the-wittch/ephemeral-nixos-config#documentation): everything after the install
 - [Working on the installer](docs/development.md): files, CI and the install test
 - [Architecture](ARCHITECTURE.md): how the installer is built, and the rules a change to it is checked against
-- [The config's docs](https://github.com/the-wittch/ephemeral-nixos-config#documentation): everything after the install

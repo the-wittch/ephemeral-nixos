@@ -146,7 +146,7 @@ func (m model) crumbs() (left, right string) {
 func (m model) header(w int) []string {
 	n, of := m.stepNumber()
 	done := w * n / max(of, 1)
-	bar := sMauve.Render(strings.Repeat(g.barOn, done)) + sDim.Render(strings.Repeat(g.barOff, w-done))
+	bar := sAccent.Render(strings.Repeat(g.barOn, done)) + sDim.Render(strings.Repeat(g.barOff, w-done))
 	if m.framed {
 		return []string{bar, ""}
 	}
@@ -156,7 +156,7 @@ func (m model) header(w int) []string {
 	return []string{left + spaces(gap) + right, bar, ""}
 }
 
-func (m model) spin() string { return sMauve.Render(g.spinner[m.spinFrame%len(g.spinner)]) }
+func (m model) spin() string { return sAccent.Render(g.spinner[m.spinFrame%len(g.spinner)]) }
 
 func row(selected bool, w int, text string) string {
 	if selected {
@@ -197,7 +197,7 @@ const fieldLabel = 14
 func (m model) field(w int, focused bool, label, input, help string, err error) []string {
 	line := "   " + sText.Render(padRight(label, fieldLabel)) + input
 	if focused {
-		line = sMauve.Render(" "+g.cursor+" "+padRight(label, fieldLabel)) + input
+		line = sAccent.Render(" "+g.cursor+" "+padRight(label, fieldLabel)) + input
 	}
 	under := ""
 	switch {
