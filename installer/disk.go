@@ -21,8 +21,9 @@ func (m *model) placeDiskCursor() {
 	m.listCursor[stDisk] = cur
 }
 
-// The screens never offer a disk install.sh would refuse. FORCE_DISK is install.sh's alone, and
-// the screens don't pass it on (inheritedEnv), so honouring it here only failed at the very end.
+// The screens never offer a disk install.sh would refuse. Its overrides, such as
+// ALLOW_DISK_IN_USE, are its alone, and the screens don't pass them on (inheritedEnv), so
+// honouring them here would only fail at the very end.
 func (m model) diskUsable(d disk) bool {
 	return !(d.InUse || d.Installer || d.Member != "")
 }

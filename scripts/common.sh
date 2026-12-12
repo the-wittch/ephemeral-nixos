@@ -86,17 +86,25 @@ $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed
     part) die "$d is a partition; use the whole disk, e.g. /dev/nvme0n1" ;;
     *) die "$d is a $type device, not a whole disk" ;;
   esac
-  # booted with copytoram, the stick isn't mounted any more
-  if holds_installer_image "$d" && [[ ${FORCE_DISK:-} != 1 ]]; then
-    die "$d holds an installer image, likely the USB stick this runs from. Pick another disk, or set FORCE_DISK=1"
+  if [[ ${FORCE_DISK:-} == 1 ]]; then
+    echo "warning: FORCE_DISK=1 lifts all three disk refusals; it still works, but set only the one you need: ALLOW_DISK_IN_USE, ALLOW_INSTALLER_IMAGE or ALLOW_STORAGE_MEMBER" >&2
   fi
-  if disk_in_use "$d" && [[ ${FORCE_DISK:-} != 1 ]]; then
-    die "$d is in use (mounted, swap, or an open LUKS, LVM or RAID device), so it may be the disk you booted from. If it's the right disk, close what's open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>. Or set FORCE_DISK=1"
+  # booted with copytoram, the stick isn't mounted any more
+  if holds_installer_image "$d" && ! allowed ALLOW_INSTALLER_IMAGE; then
+    die "$d holds an installer image, likely the USB stick this runs from. Pick another disk, or set ALLOW_INSTALLER_IMAGE=1"
+  fi
+  if disk_in_use "$d" && ! allowed ALLOW_DISK_IN_USE; then
+    die "$d is in use (mounted, swap, or an open LUKS, LVM or RAID device), so it may be the disk you booted from. If it's the right disk, close what's open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>. Or set ALLOW_DISK_IN_USE=1"
   fi
   local group
-  if group=$(storage_member "$d") && [[ ${FORCE_DISK:-} != 1 ]]; then
-    die "$d is part of $group. Erasing it removes all of that, on its other disks too, not only on $d. Pick another disk, or set FORCE_DISK=1 if that's what you want"
+  if group=$(storage_member "$d") && ! allowed ALLOW_STORAGE_MEMBER; then
+    die "$d is part of $group. Erasing it removes all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
   fi
+}
+
+# one refusal lifted by its own override, or by FORCE_DISK=1, which lifted all three before 3.21.0
+allowed() {
+  [[ ${!1:-} == 1 || ${FORCE_DISK:-} == 1 ]]
 }
 
 # These read lsblk into a variable before grep: piped into grep -q, lsblk can be cut off when

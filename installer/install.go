@@ -199,7 +199,7 @@ func (a answers) check() error {
 
 // install.sh honours these from its environment; the screens and --answers never show them, so
 // they don't pass them on from the environment the installer was started in
-var overrides = []string{"FORCE_DISK", "ALLOW_SAME_PARTLABELS", "HARDWARE_CONFIG", "DISK_ID", "PASSPHRASE_FD", "PASSWORD_HASH", "PASSWORD_HASH_FD"}
+var overrides = []string{"FORCE_DISK", "ALLOW_DISK_IN_USE", "ALLOW_INSTALLER_IMAGE", "ALLOW_STORAGE_MEMBER", "ALLOW_SAME_PARTLABELS", "HARDWARE_CONFIG", "DISK_ID", "PASSPHRASE_FD", "PASSWORD_HASH", "PASSWORD_HASH_FD"}
 
 func inheritedEnv() []string {
 	var out []string

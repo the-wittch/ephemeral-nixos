@@ -49,14 +49,14 @@ What the installer keeps of its own: the wording of its other questions and its 
 3. **What gets erased is the disk that was confirmed.** Its serial, WWN, size, model and physical path are recorded when it's confirmed, and checked again right before erasing.
 4. **Only one install runs at a time.** `install.sh` holds a lock for as long as it and everything it started are running.
 5. **The installer only undoes what it recorded opening.** `teardown` closes the swap file, the mount and `cryptroot` from an earlier attempt on the recorded disk, and refuses anything else.
-6. **No check is weakened to make installing easier.** An override, such as `FORCE_DISK` or `ALLOW_SAME_PARTLABELS`, is explicit, named after what it allows, and documented. Overrides are `install.sh`'s alone: the screens never offer what it would refuse, so nothing is found out only after every question.
+6. **No check is weakened to make installing easier.** An override, such as `ALLOW_DISK_IN_USE` or `ALLOW_SAME_PARTLABELS`, is explicit, lifts one refusal, is named after what it allows, and is documented. Overrides are `install.sh`'s alone: the screens never offer what it would refuse, so nothing is found out only after every question.
 7. **A failure says how far the install got**: nothing changed yet, the disk half formatted, or the disk formatted and mounted at `/mnt`. Trying again starts over safely from any of them.
 8. **Logs are kept.** The attempt before is kept as `.1`, and a log never holds the passphrase or the password.
 9. **The passphrase goes to `install.sh` only on its own file descriptor, which is read and closed before anything else runs, and from there only to disko; the password goes only as a hash.** `install.sh`'s standard input is empty in the screens, so a question it asks by mistake stops the install instead of taking the passphrase as its answer.
 
 ## Tests
 
-1. **The install test runs before every release.** It covers a failed attempt and the retry after it, a config that doesn't evaluate leaving the disk untouched, the passphrase unlocking the installed disk, and the wipe after a reboot. The ISO image itself is booted to the installer's welcome screen before it's attached to a release.
+1. **The install test runs before every release.** GitHub enforces it: a passed run marks the commit it tested with an `install-test` status, and the tag rules refuse a `v*` tag on a commit without one. A release that tags the squash of a tested branch marks that commit itself, after checking the two have the same tree. It covers a failed attempt and the retry after it, a config that doesn't evaluate leaving the disk untouched, the passphrase unlocking the installed disk, and the wipe after a reboot. The ISO image itself is booted to the installer's welcome screen before it's attached to a release.
 2. **`common.sh`'s checks and `teardown` are tested against fake disk commands** on every pull request, including each refusal.
 3. **A new check on a disk comes with a test of it refusing**, not only of it passing.
 4. **What the installer repeats from the config is checked against the config release it pins**, by `checks.contract` and the Go tests, on every pull request and on every `follow config` run. A config release that changes a name the installer depends on fails there, before the installer moves to it.
