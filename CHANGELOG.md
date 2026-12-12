@@ -6,6 +6,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 ### Changed
 
+- New installs get config [v6.8.1](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
 - The passphrase and password screens show a snowflake for each character typed, in a terminal whose font has one. The ISO's text console keeps the dots.
 
 ## 3.20.0
