@@ -6,6 +6,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 ### Changed
 
+- New installs get config [v6.9.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
 - `FORCE_DISK=1` lifted three unrelated refusals at once. Each now has its own override: `ALLOW_DISK_IN_USE`, `ALLOW_INSTALLER_IMAGE` and `ALLOW_STORAGE_MEMBER`, so an unattended install can allow one without the others. `FORCE_DISK=1` still works as before, with a warning; see [Unattended installs](docs/unattended.md).
 - A release tag goes only on a commit the install test passed on, which GitHub now enforces rather than leaving to the release scripts.
 
