@@ -2,7 +2,7 @@
   description = "An Ephemeral Nix machine";
 
   inputs = {
-    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.8.1";
+    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.9.0";
     # the installer runs nixpkgs tools by name
     nixpkgs.follows = "ephemeral/nixpkgs";
   };
