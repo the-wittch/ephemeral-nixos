@@ -59,8 +59,8 @@ Boot the NixOS graphical ISO in UEFI mode and connect to the network, then use o
 Take the tag and commit from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), or from [`RELEASE`](./RELEASE) on that tag, and check the clone against them:
 
 ```bash
-TAG=v3.21.0
-REV=755fc4851e81e69bc2f1df01d6d89f3aea772f3e
+TAG=v3.21.1
+REV=edac114442449a6257883646542adee43bd633c6
 git clone --branch "$TAG" --depth 1 https://github.com/the-wittch/ephemeral-nixos.git ~/nix
 cd ~/nix
 [[ $(git rev-parse HEAD) == "$REV" ]] || echo "hash mismatch, stop here"
@@ -70,15 +70,15 @@ sudo ./scripts/tui.sh
 Or let the bootstrap script clone and check it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.21.0/scripts/bootstrap-tui.sh -o /tmp/bootstrap-tui.sh
-sudo env TAG=v3.21.0 EXPECTED_REV=755fc4851e81e69bc2f1df01d6d89f3aea772f3e bash /tmp/bootstrap-tui.sh
+curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.21.1/scripts/bootstrap-tui.sh -o /tmp/bootstrap-tui.sh
+sudo env TAG=v3.21.1 EXPECTED_REV=edac114442449a6257883646542adee43bd633c6 bash /tmp/bootstrap-tui.sh
 ```
 
 Without the menus, with plain questions instead; what those skip is at the end of the next section:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.21.0/scripts/bootstrap.sh -o /tmp/bootstrap.sh
-sudo env TAG=v3.21.0 EXPECTED_REV=755fc4851e81e69bc2f1df01d6d89f3aea772f3e SWAP_SIZE=4G bash /tmp/bootstrap.sh /dev/vda
+curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.21.1/scripts/bootstrap.sh -o /tmp/bootstrap.sh
+sudo env TAG=v3.21.1 EXPECTED_REV=edac114442449a6257883646542adee43bd633c6 SWAP_SIZE=4G bash /tmp/bootstrap.sh /dev/vda
 ```
 
 Release tags are signed, so GitHub shows them as Verified. [Weekly releases](docs/development.md) are tagged by CI and aren't signed. From v3.7.3 on, GitHub signs a record of every release's tag and files instead, which `gh release verify "$TAG" -R the-wittch/ephemeral-nixos` checks. Checking the commit hash as above works for every release.
