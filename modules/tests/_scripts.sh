@@ -75,6 +75,23 @@ expect "an md RAID member is found" "[[ \$(FAKE_FSTYPES='\nlinux_raid_member\n' 
 expect "a firmware RAID member is found" "FAKE_FSTYPES='isw_raid_member\n' storage_member /dev/vda" succeeds
 expect "a plain disk isn't a member" "FAKE_FSTYPES='\nvfat\ncrypto_LUKS\nntfs\n' storage_member /dev/vda" fails
 
+overrides=(ALLOW_DISK_IN_USE ALLOW_INSTALLER_IMAGE ALLOW_STORAGE_MEMBER)
+for o in "${overrides[@]}"; do
+  expect "$o=1 lifts its own refusal" "$o=1 allowed $o" succeeds
+  expect "nothing set lifts $o's refusal" "allowed $o" fails
+  expect "$o=yes isn't 1, so it lifts nothing" "$o=yes allowed $o" fails
+  expect "FORCE_DISK=1 still lifts $o's refusal" "FORCE_DISK=1 allowed $o" succeeds
+  for other in "${overrides[@]}"; do
+    [[ $other == "$o" ]] || expect "$o=1 doesn't lift $other's refusal" "$o=1 allowed $other" fails
+  done
+done
+for o in "${overrides[@]}"; do
+  grep -qF "! allowed $o; then" "$COMMON" || {
+    echo "FAIL: validate_disk doesn't check $o" >&2
+    failures=$((failures + 1))
+  }
+done
+
 labels='/dev/vda disk-main-ESP\n/dev/vda disk-main-luks\n'
 expect "the disk's own partition labels are fine" "FAKE_LABELS='$labels' validate_partlabels /dev/vda" succeeds
 expect "another disk with the same labels is refused" "FAKE_LABELS='$labels/dev/sdb disk-main-luks\n' validate_partlabels /dev/vda" fails

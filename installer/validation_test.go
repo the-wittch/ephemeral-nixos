@@ -106,7 +106,9 @@ func TestAnswersFileReadableByOthers(t *testing.T) {
 }
 
 func TestInheritedOverridesArentPassedOn(t *testing.T) {
-	t.Setenv("FORCE_DISK", "1")
+	for _, key := range []string{"FORCE_DISK", "ALLOW_DISK_IN_USE", "ALLOW_INSTALLER_IMAGE", "ALLOW_STORAGE_MEMBER"} {
+		t.Setenv(key, "1")
+	}
 	t.Setenv("ALLOW_SAME_PARTLABELS", "1")
 	t.Setenv("HARDWARE_CONFIG", "/tmp/evil.nix")
 	t.Setenv("EPHEMERAL_KEEP_ME", "yes")
@@ -114,7 +116,7 @@ func TestInheritedOverridesArentPassedOn(t *testing.T) {
 	a.Disk = "/dev/vda"
 	env := a.env()
 	for _, kv := range env {
-		for _, key := range []string{"FORCE_DISK=", "ALLOW_SAME_PARTLABELS=", "HARDWARE_CONFIG="} {
+		for _, key := range []string{"FORCE_DISK=", "ALLOW_DISK_IN_USE=", "ALLOW_INSTALLER_IMAGE=", "ALLOW_STORAGE_MEMBER=", "ALLOW_SAME_PARTLABELS=", "HARDWARE_CONFIG="} {
 			if strings.HasPrefix(kv, key) {
 				t.Errorf("%s reached install.sh from the installer's own environment", kv)
 			}

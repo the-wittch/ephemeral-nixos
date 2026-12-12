@@ -23,7 +23,10 @@ Every question can be answered ahead of time, so only the LUKS passphrase is typ
 | `HARDWARE_CONFIG` | a `hardware-configuration.nix` to use instead of detecting one |
 | `CONFIRM` | `YES` skips the question that has you type the disk's name before it's erased |
 | `ALLOW_SAME_PARTLABELS` | `1` installs while another disk has partitions from an earlier Ephemeral Nix install. They have the same labels the new system boots by, so it may start the old one; normally refused |
-| `FORCE_DISK` | `1` allows a disk that's in use (mounted, swap, or an open LUKS, LVM or RAID device), holds an installer image, or is part of an LVM volume group, ZFS pool or RAID array; normally refused |
+| `ALLOW_DISK_IN_USE` | `1` allows a disk that's in use: mounted, swap, or an open LUKS, LVM or RAID device; normally refused |
+| `ALLOW_INSTALLER_IMAGE` | `1` allows a disk that holds an installer image, such as a USB stick; normally refused |
+| `ALLOW_STORAGE_MEMBER` | `1` allows a disk that's part of an LVM volume group, ZFS pool or RAID array, which erases that storage on its other disks too; normally refused |
+| `FORCE_DISK` | `1` is all three of the above at once, as before 3.21.0. It still works, with a warning; set only the one you need |
 
 Pass them with `sudo env`, as in the README's install commands. Plain `sudo VAR=...` usually drops them.
 
@@ -47,4 +50,4 @@ Pass them with `sudo env`, as in the README's install commands. Plain `sudo VAR=
 
 It takes these keys of [`settings.json`](settings.md): `diskDevice`, `desktop`, `nvidia`, `keyboardLayout`, `keyboardVariant`, `locale`, `timeZone`, `profile`, `extras`, `useOpenSnitch`, `usePassSshAgent`, `passSshVault`, `encryptedDns`, `customDns`, `fingerprint`, `secureBoot`, `server`, `sshKeys`, `hostname`, `username` and `swapSize`. Besides them it takes `passphrase`, `password`, `apps`, `controldResolver`, `hardwareConfig` (a path, like `HARDWARE_CONFIG`) and `confirmDisk`, the disk's name as the screens make you type it. `laptop` and `useControlD` may be there too, as in a `settings.json`, but the installer sets them itself, from the battery and from `controldResolver`. Any other key stops it before it starts, with the key named: a misspelled one would otherwise leave its setting at the default without a word. The other settings, such as `useTailscale`, go in `settings.json` after the install. Keys left out get the screens' defaults: Umbriel, `us`, `en_US.UTF-8`, `UTC`, the full system with OpenSnitch, not a server, `nixos`, `nixuser` and 4G of swap. A server needs `sshKeys` with at least one key, as a list of whole public keys; `github:` names only work on the screens. The file holds both secrets in plain text, so `chmod 600` it and delete it afterwards; the installer warns when others can read it.
 
-The screens and `--answers` ignore `FORCE_DISK`, `ALLOW_SAME_PARTLABELS` and `HARDWARE_CONFIG` from the environment they were started in; set them for `install.sh` or `bootstrap.sh` instead.
+The screens and `--answers` ignore `FORCE_DISK`, the `ALLOW_` overrides and `HARDWARE_CONFIG` from the environment they were started in; set them for `install.sh` or `bootstrap.sh` instead.
