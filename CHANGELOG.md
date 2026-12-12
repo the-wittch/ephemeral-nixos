@@ -2,6 +2,12 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
 
+## 3.20.1
+
+### Changed
+
+- The passphrase and password screens show a snowflake for each character typed, in a terminal whose font has one. The ISO's text console keeps the dots.
+
 ## 3.20.0
 
 ### Changed

@@ -43,6 +43,7 @@ var (
 // made of what Lat2-Terminus16 and ter-v24n both have.
 type glyphSet struct {
 	cursor, done, failed, pending, dot, warn, barOn, barOff, rule, checked, unchecked string
+	secret                                                                            rune // shown for each typed character of a passphrase
 	spinner                                                                           []string
 	blockWord                                                                         bool
 }
@@ -50,6 +51,7 @@ type glyphSet struct {
 var richGlyphs = glyphSet{
 	cursor: "▸", done: "✓", failed: "✗", pending: "○", dot: "●", warn: "▲",
 	barOn: "━", barOff: "━", rule: "━", checked: "[x]", unchecked: "[ ]",
+	secret:    '❄',
 	spinner:   []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 	blockWord: true,
 }
@@ -57,6 +59,7 @@ var richGlyphs = glyphSet{
 var consoleGlyphs = glyphSet{
 	cursor: "▶", done: "■", failed: "x", pending: "·", dot: "•", warn: "▲",
 	barOn: "█", barOff: "░", rule: "─", checked: "[x]", unchecked: "[ ]",
+	secret:  '•',
 	spinner: []string{"|", "/", "-", "\\"},
 }
 

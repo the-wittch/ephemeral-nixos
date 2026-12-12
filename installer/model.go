@@ -152,7 +152,7 @@ func newInput(value, placeholder string) textinput.Model {
 func newSecret() textinput.Model {
 	in := newInput("", "")
 	in.EchoMode = textinput.EchoPassword
-	in.EchoCharacter = '•'
+	in.EchoCharacter = g.secret
 	return in
 }
 
