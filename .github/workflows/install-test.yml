@@ -74,6 +74,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
+          # Actions may not open PRs with the default token here; PRs from this one also start CI
+          PR_TOKEN: ${{ secrets.FOLLOW_CONFIG_TOKEN }}
         run: |
           set -euo pipefail
           pr=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')
@@ -86,7 +88,7 @@ jobs:
             echo "::error::$newest came out after this PR was opened from $base. Close it; follow config opens a new one."
             exit 1
           fi
-          # follow-config starts ci.yml beside this test, and main won't take the PR until it passes.
+          # The PR starts ci.yml beside this test, and main won't take the PR until it passes.
           # That run is followed by itself: the PR's list of checks can show a stale or skipped copy.
           head=$(gh pr view "$pr" --json headRefOid -q .headRefOid)
           run=$(gh run list --workflow ci.yml --branch "$BRANCH" --commit "$head" --json databaseId -q '.[0].databaseId // empty')
@@ -139,7 +141,6 @@ jobs:
           # shellcheck disable=SC2016 # the helper expands it when git runs it
           git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; printf "password=%s\n" "$GH_TOKEN"; }; f' \
             push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title "pin $next" \
+          GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "pin $next" \
             --body "Points the install instructions at $next."
-          gh workflow run ci.yml --ref "$branch"
           gh pr merge "$branch" --squash --auto --delete-branch

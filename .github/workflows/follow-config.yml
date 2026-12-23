@@ -22,6 +22,8 @@ jobs:
       - name: open the PR
         env:
           GH_TOKEN: ${{ github.token }}
+          # Actions may not open PRs with the default token here; PRs from this one also start CI
+          PR_TOKEN: ${{ secrets.FOLLOW_CONFIG_TOKEN }}
         run: |
           set -euo pipefail
           latest=$(gh release view --repo the-wittch/ephemeral-nixos-config --json tagName -q .tagName)
@@ -52,8 +54,6 @@ jobs:
           # shellcheck disable=SC2016 # the helper expands it when git runs it
           git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; printf "password=%s\n" "$GH_TOKEN"; }; f' \
             push origin "$branch"
-          gh pr create --base main --head "$branch" --title "use config $latest" \
+          GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "use config $latest" \
             --body "Points new installs at config $latest. If the install test passes, this merges itself and v$next is released."
-          # PRs opened with the default token don't trigger CI
-          gh workflow run ci.yml --ref "$branch"
           gh workflow run install-test.yml --ref "$branch" -f release=true
