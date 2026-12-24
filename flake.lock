@@ -103,17 +103,17 @@
         "zork-nix": "zork-nix"
       },
       "locked": {
-        "lastModified": 1797992535,
-        "narHash": "sha256-VGxeBOLRVRRMW9nBdKloG+i0fZ++AkedhY9ae6tv6HA=",
+        "lastModified": 1798071661,
+        "narHash": "sha256-Hj6skpRUnA4oseHC6eAb3K4MjBjMhLfesARM7zcFEK8=",
         "owner": "the-wittch",
         "repo": "ephemeral-nixos-config",
-        "rev": "7e4af4ff372c8146b0d289e327874b6e2b594c2e",
+        "rev": "873878f1b7d7bd7688e0756b441bcbf8df33c965",
         "type": "github"
       },
       "original": {
         "owner": "the-wittch",
-        "ref": "v6.10.4",
         "repo": "ephemeral-nixos-config",
+        "rev": "873878f1b7d7bd7688e0756b441bcbf8df33c965",
         "type": "github"
       }
     },
