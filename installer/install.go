@@ -212,6 +212,16 @@ func inheritedEnv() []string {
 	return out
 }
 
+// The answers as the review shows them: for the small install it leaves out the options, so what
+// was ticked under Full before going back isn't sent either.
+func (a answers) reviewed() answers {
+	if a.Profile == "minimal" {
+		a.SecureBoot, a.Fingerprint = false, false
+		a.DNS, a.CustomDNS = "none", nil
+	}
+	return a
+}
+
 func (a answers) env() []string {
 	vault := a.Vault
 	if !a.PassAgent {

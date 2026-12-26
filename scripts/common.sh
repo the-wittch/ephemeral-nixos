@@ -44,7 +44,8 @@ nvidia_gpu() {
 }
 
 warn_luks_layout() {
-  [[ $1 == us ]] && return 0
+  [[ "$1${2:-}" == us ]] && return 0
+  set -- "$1${2:+ ($2)}"
   echo
   echo "  Heads up: you type the LUKS passphrase in a moment with this live system's"
   echo "  keyboard layout, but at boot with '$1'. Switch the live session to '$1' first,"
@@ -76,9 +77,11 @@ fingerprint_reader() {
   return 1
 }
 
+is_block() { [[ -b $1 ]]; }
+
 validate_disk() {
   local d=$1 type
-  [[ -b $d ]] || die "$d isn't a disk on this machine. The disks are:
+  is_block "$d" || die "$d isn't a disk on this machine. The disks are:
 $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed 's/^/  /')"
   type=$(lsblk -ndo TYPE "$d" 2>/dev/null) || die "lsblk can't read $d"
   case $type in
@@ -148,6 +151,12 @@ disk_identity() {
     "$(udevadm info --query=property --property=ID_PATH --value --name="$1" 2>/dev/null || true)"
 }
 
+# <disk> <identity>: stops when the disk isn't the one that had that identity
+check_disk_identity() {
+  [[ $(disk_identity "$1") == "$2" ]] ||
+    die "$1 isn't the disk that was chosen any more; a disk was plugged in or out. Nothing was changed; choose the disk again"
+}
+
 # The new system finds its partitions by these labels, so another disk that has them, from an
 # earlier install, can be the one it unlocks and boots.
 validate_partlabels() {
@@ -165,6 +174,9 @@ validate_swap_fits() {
   swap=$2
   size=$(lsblk -dnbo SIZE -- "$disk") || die "lsblk can't read the size of $disk"
   swap_bytes=$(numfmt --from=iec -- "$swap") || die "can't read the swap size $swap"
+  # 0 is refused too, and 16 is 16 bytes; mkswapfile would only say so once the disk is erased
+  ((swap_bytes >= 64 * 1024 ** 2)) ||
+    die "a $swap swap file is too small: give a size with its unit, such as 4G, and at least 64M"
   ((size - swap_bytes >= 9 * 1024 ** 3)) ||
     die "a $swap swap file leaves too little of $disk ($(numfmt --to=iec -- "$size")) for the system; make it smaller"
 }

@@ -12,7 +12,7 @@ func (m model) machineErrs() []error {
 	return []error{
 		checkHostname(m.machineIn[0].Value()),
 		checkUsername(m.machineIn[1].Value()),
-		checkSwap(m.machineIn[2].Value()),
+		checkSwapSize(m.machineIn[2].Value()),
 	}
 }
 

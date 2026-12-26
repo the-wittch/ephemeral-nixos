@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -257,26 +258,44 @@ func printable(s string) string {
 	}, s)
 }
 
-// The console keymaps from kbd are mostly named after the XKB layout. Switching the live
-// console means the passphrase is typed here the way it will be at the boot prompt.
-// Returns the layout now active, or "" when it couldn't be switched.
+// Switches the live console to the keymap the installed system has at its passphrase prompt, made
+// the same way: NixOS runs ckbcomp on the layout. kbd's own keymaps have the same names but differ,
+// down to y and z for Czech. Returns the layout now active, as keymap names it, or "" when it
+// couldn't be switched or has no Latin letters, which the next screens need.
 func switchConsoleLayout(layout, variant string, dryRun bool) string {
-	if dryRun || os.Getenv("TERM") != "linux" || strings.Contains(layout, ",") {
+	if dryRun || os.Getenv("TERM") != "linux" {
 		return ""
 	}
-	keymap := layout
-	if layout == "gb" {
-		keymap = "uk"
-	}
-	if variant != "" {
-		keymap += "-" + variant
-	}
-	out, err := exec.Command("loadkeys", keymap).CombinedOutput()
+	// the model and option are services.xserver.xkb's defaults
+	keys, err := exec.Command("ckbcomp", "-model", "pc104", "-layout", layout,
+		"-option", "terminate:ctrl_alt_bksp", "-variant", variant).Output()
 	if err != nil {
-		uiLog.Printf("loadkeys %s: %v: %s", keymap, err, strings.TrimSpace(string(out)))
+		uiLog.Printf("ckbcomp %s: %v", keymap(layout, variant), err)
 		return ""
 	}
-	return layout
+	if !typesLatin(keys) {
+		return ""
+	}
+	load := exec.Command("loadkeys", "-q", "-u", "-")
+	load.Stdin = bytes.NewReader(keys)
+	if out, err := load.CombinedOutput(); err != nil {
+		uiLog.Printf("loadkeys %s: %v: %s", keymap(layout, variant), err, strings.TrimSpace(string(out)))
+		return ""
+	}
+	return keymap(layout, variant)
+}
+
+// whether a keymap has an a on some key
+func typesLatin(keys []byte) bool {
+	return bytes.Contains(keys, []byte("+U+0061 "))
+}
+
+// a layout and its variant in words, such as "us (dvorak)"
+func keymap(layout, variant string) string {
+	if variant == "" {
+		return layout
+	}
+	return layout + " (" + variant + ")"
 }
 
 // below this a full install fills up fast, since old generations stay until they're cleaned up

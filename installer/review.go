@@ -138,11 +138,12 @@ func (m model) keyReview(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if !m.cfg.dryRun {
 			id, err := diskIdentity(m.cfg.scriptsDir, m.a.Disk)
-			if err != nil {
-				m.note = "Couldn't read " + m.a.Disk + ": " + err.Error()
-				return m, nil
+			if err != nil || id != m.a.DiskID {
+				m.editing = true
+				cmd := m.goTo(stDisk)
+				m.note = m.a.Disk + " isn't the disk you chose any more. Nothing was changed; choose again."
+				return m, cmd
 			}
-			m.a.DiskID = id
 		}
 		return m.startInstall()
 	}

@@ -1,6 +1,10 @@
 package main
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	"errors"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
 
 func (m *model) placeDiskCursor() {
 	cur := m.listCursor[stDisk]
@@ -49,11 +53,42 @@ func (m model) keyDisk(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if cur < 0 || cur >= len(m.disks) {
 			return m, nil
 		}
-		m.a.Disk = m.disks[cur].Path
+		// what's under this name now has to be what the list shows
+		shown := m.disks[cur]
+		id, err := m.identify(shown)
+		if err != nil {
+			m.disks, m.diskErr = listDisks()
+			m.placeDiskCursor()
+			m.note = err.Error()
+			return m, nil
+		}
+		m.a.Disk, m.a.DiskID = shown.Path, id
 		return m, m.next()
 	}
 	m.listCursor[stDisk] = cur
 	return m, nil
+}
+
+// The identity install.sh compares with right before erasing, taken when the disk is picked, so
+// the disk confirmed on the review is the one on this list, whatever is plugged in or out after.
+func (m model) identify(shown disk) (string, error) {
+	if m.cfg.dryRun {
+		return "", nil
+	}
+	id, err := diskIdentity(m.cfg.scriptsDir, shown.Path)
+	if err != nil {
+		return "", errors.New("Couldn't read " + shown.Path + ": " + err.Error())
+	}
+	now, err := listDisks()
+	if err != nil {
+		return "", errors.New("Couldn't list the disks: " + err.Error())
+	}
+	for _, d := range now {
+		if d.Path == shown.Path && d.Serial == shown.Serial && d.Model == shown.Model && d.Size == shown.Size {
+			return id, nil
+		}
+	}
+	return "", errors.New(shown.Path + " is another disk now, so choose again.")
 }
 
 func (m model) viewDisk(w int) ([]string, string) {

@@ -14,6 +14,7 @@
   pciutils,
   networkmanager,
   kbd,
+  ckbcomp,
   xkeyboard-config,
   glibcLocales,
   # the snowflake on the welcome screen, the config's welcome-logo package
@@ -81,6 +82,7 @@ buildGoModule {
           pciutils
           networkmanager
           kbd
+          ckbcomp
         ]
       }
   '';

@@ -594,3 +594,121 @@ func TestAppSearch(t *testing.T) {
 		t.Errorf("the app ticked in the search should be picked: %v", m.a.Apps)
 	}
 }
+
+// the review shows the disk as it was picked, so another one under its name since then stops there
+func TestAnotherDiskUnderTheNameIsRefused(t *testing.T) {
+	m := newTestModel(t)
+	dir := t.TempDir()
+	identity := func(serial string) {
+		body := "disk_identity() { echo '" + serial + "'; }\n"
+		if err := os.WriteFile(filepath.Join(dir, "common.sh"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity("first")
+	m.cfg.dryRun, m.cfg.scriptsDir = false, dir
+	m = press(t, m, enter)
+	wantStep(t, m, stDisk)
+	m = press(t, m, enter)
+	wantStep(t, m, stDesktop)
+	if m.a.DiskID != "first" {
+		t.Fatalf("the identity should be taken when the disk is picked, got %q", m.a.DiskID)
+	}
+	m.cfg.dryRun = true
+	m = press(t, m, enter, enter, enter, enter, enter, down, enter)
+	m = toReviewFromMachine(t, m)
+	m.cfg.dryRun = false
+
+	identity("second")
+	m = press(t, m, typed("nvme0n1"), enter)
+	wantStep(t, m, stDisk)
+	if !strings.Contains(m.note, "isn't the disk you chose") {
+		t.Errorf("note: %q", m.note)
+	}
+
+	// the list on the disk step can be out of date too
+	other := strings.ReplaceAll(lsblkSample, "S6Z1NX0W123456", "S6Z1NX0W999999")
+	if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = press(t, m, enter)
+	wantStep(t, m, stDisk)
+	if !strings.Contains(m.note, "is another disk now") {
+		t.Errorf("note: %q", m.note)
+	}
+}
+
+func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, enter, enter)
+	m = toReviewFromMachine(t, m)
+
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter)
+	wantStep(t, m, stRegion)
+	m = press(t, m, enter, enter, enter, enter)
+	wantStep(t, m, stReview)
+	if m.a.Passphrase == "" {
+		t.Fatal("the same layout shouldn't ask again")
+	}
+
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter, ctrlU, typed("de"), enter, enter, enter, enter)
+	wantStep(t, m, stSecrets)
+	if m.a.Passphrase != "" || m.secretIn[0].Value() != "" {
+		t.Error("the passphrase typed on the old layout is still there")
+	}
+	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
+	wantStep(t, m, stReview)
+}
+
+func TestPassphraseScreenNamesTheLayout(t *testing.T) {
+	for _, c := range []struct{ layout, variant, live, want string }{
+		{"us", "", "", ""},
+		{"us", "dvorak", "", "can't switch to us (dvorak)"},
+		{"us", "dvorak", "us (dvorak)", "types with us (dvorak)"},
+		{"de", "", "de", "types with de"},
+		{"de", "nodeadkeys", "de", "can't switch to de (nodeadkeys)"},
+	} {
+		m := newTestModel(t)
+		m.a.Layout, m.a.Variant, m.liveLayout = c.layout, c.variant, c.live
+		lines, _ := m.viewSecrets(100)
+		out := strings.Join(lines, "\n")
+		if c.want == "" && strings.Contains(out, "This screen") {
+			t.Errorf("plain us needs no line about the layout:\n%s", out)
+		}
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s %s with %q live should say %q:\n%s", c.layout, c.variant, c.live, c.want, out)
+		}
+	}
+}
+
+func TestSmallInstallLeavesTheOptionsOut(t *testing.T) {
+	a := defaultAnswers()
+	a.SecureBoot, a.Fingerprint, a.DNS = true, true, "quad9"
+	a.Profile = "full"
+	if env := a.reviewed().env(); !slices.Contains(env, "SECURE_BOOT=true") || !slices.Contains(env, "ENCRYPTED_DNS=quad9") {
+		t.Error("the full install lost its options")
+	}
+	a.Profile = "minimal"
+	env := a.reviewed().env()
+	for _, want := range []string{"SECURE_BOOT=false", "FINGERPRINT=false", "ENCRYPTED_DNS=none"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("the small install should send %s", want)
+		}
+	}
+}
+
+func TestSwapSizeNeedsAUnit(t *testing.T) {
+	for s, ok := range map[string]bool{"4G": true, "8192M": true, "0": false, "16": false, "0G": false, "": false, "4 G": false} {
+		if (checkSwapSize(s) == nil) != ok {
+			t.Errorf("%q: %v", s, checkSwapSize(s))
+		}
+	}
+}
+
+func TestTypesLatin(t *testing.T) {
+	if !typesLatin([]byte("keycode 30 = +U+0061 +U+0041 Control_a\n")) || typesLatin([]byte("keycode 30 = +U+0444 +U+0424\n")) {
+		t.Error("a keymap has Latin letters when some key types an a")
+	}
+}

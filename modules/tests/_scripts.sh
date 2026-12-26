@@ -21,6 +21,7 @@ case "$*" in
   *-dnbo\ SIZE*) echo "$FAKE_SIZE" ;;
   *FSTYPE*) printf "%b" "${FAKE_FSTYPES:-}" ;;
   *MOUNTPOINTS*) printf "%b" "${FAKE_MOUNTS:-}" ;;
+  *-ndo\ TYPE*) echo "${FAKE_KIND:-disk}" ;;
   *-nro\ TYPE*) printf "%b" "${FAKE_TYPES:-disk\n}" ;;
   *-nlpo\ NAME*) printf "/dev/vda\n/dev/vda1\n/dev/vda2\n" ;;
   *-dbP*) echo "SERIAL=\"\" WWN=\"\" SIZE=\"68719476736\" MODEL=\"Same Disk\"" ;;
@@ -85,12 +86,24 @@ for o in "${overrides[@]}"; do
     [[ $other == "$o" ]] || expect "$o=1 doesn't lift $other's refusal" "$o=1 allowed $other" fails
   done
 done
+
+# validate_disk itself, each refusal with a disk that's fine otherwise
+disk="is_block() { true; }; validate_disk /dev/vda"
+expect "a free disk is accepted" "$disk" succeeds
+expect "something that isn't a block device is refused" "validate_disk $work/none" fails
+expect "a partition is refused" "FAKE_KIND=part; export FAKE_KIND; $disk" fails
+expect "an LVM volume is refused" "FAKE_KIND=lvm; export FAKE_KIND; $disk" fails
+declare -A refusals=(
+  [ALLOW_DISK_IN_USE]="FAKE_MOUNTS='/home\n'"
+  [ALLOW_INSTALLER_IMAGE]="FAKE_FSTYPES='iso9660\n'"
+  [ALLOW_STORAGE_MEMBER]="FAKE_FSTYPES='LVM2_member\n'"
+)
 for o in "${overrides[@]}"; do
-  grep -qF "! allowed $o; then" "$COMMON" || {
-    echo "FAIL: validate_disk doesn't check $o" >&2
-    failures=$((failures + 1))
-  }
+  expect "validate_disk refuses what $o is for" "export ${refusals[$o]}; $disk" fails
+  expect "$o=1 gets validate_disk past it" "export ${refusals[$o]} $o=1; $disk" succeeds
 done
+expect "the disk that was chosen is accepted" "FAKE_ID_PATH=a; export FAKE_ID_PATH; check_disk_identity /dev/sdb \"\$(disk_identity /dev/sdb)\"" succeeds
+expect "another disk under the same name is refused" "check_disk_identity /dev/sdb \"\$(FAKE_ID_PATH=a disk_identity /dev/sdb)\"" fails
 
 labels='/dev/vda disk-main-ESP\n/dev/vda disk-main-luks\n'
 expect "the disk's own partition labels are fine" "FAKE_LABELS='$labels' validate_partlabels /dev/vda" succeeds
@@ -101,6 +114,11 @@ gib=$((1024 ** 3))
 expect "4G swap fits on 20G" "FAKE_SIZE=$((20 * gib)) validate_swap_fits /dev/vda 4G" succeeds
 expect "16G swap on 20G is refused" "FAKE_SIZE=$((20 * gib)) validate_swap_fits /dev/vda 16G" fails
 expect "8G swap on exactly 17G fits" "FAKE_SIZE=$((17 * gib)) validate_swap_fits /dev/vda 8G" succeeds
+
+for swap in 0 16 0G 1M; do
+  expect "a $swap swap file is refused" "FAKE_SIZE=$((20 * gib)) validate_swap_fits /dev/vda $swap" fails
+done
+expect "a layout other than plain us gets the passphrase warning" "[[ -z \$(warn_luks_layout us '') && \$(warn_luks_layout us dvorak) == *'us (dvorak)'* && \$(warn_luks_layout de '') == *\"'de'\"* ]]" succeeds
 
 state=$work/state
 ours="STATE=$state; printf '/dev/vda\n' >$state"

@@ -81,11 +81,7 @@ fi
 validate_disk "$DISK"
 # the screens pass what they saw when the name was typed in; otherwise it's what's there now
 DISK_ID=${DISK_ID:-$(disk_identity "$DISK")}
-check_disk_identity() {
-  [[ $(disk_identity "$DISK") == "$DISK_ID" ]] ||
-    die "$DISK isn't the disk that was chosen any more; a disk was plugged in or out. Nothing was changed; choose the disk again"
-}
-check_disk_identity
+check_disk_identity "$DISK" "$DISK_ID"
 
 # Asks for one of a setting's values, from the menu the pinned config release has for it, by
 # number, value or name; the first is the default. Sets REPLY.
@@ -146,7 +142,7 @@ if [[ -z ${KEYBOARD_LAYOUT:-} ]]; then
   read -r -p "Keyboard variant (empty for the default): " KEYBOARD_VARIANT
 fi
 KEYBOARD_VARIANT=${KEYBOARD_VARIANT:-}
-warn_luks_layout "$KEYBOARD_LAYOUT"
+warn_luks_layout "$KEYBOARD_LAYOUT" "$KEYBOARD_VARIANT"
 if [[ -z ${LOCALE:-} ]]; then
   read -r -p "Language [en_US.UTF-8]: " LOCALE
   LOCALE=${LOCALE:-en_US.UTF-8}
@@ -366,6 +362,9 @@ fi
 info "checking that the system builds from these settings"
 info "the first time downloads nixpkgs and can sit at 0/N for several minutes"
 nix eval --raw "path:${STAGE}#nixosConfigurations.${FLAKE_ATTR}.config.system.build.toplevel.drvPath" >/dev/null
+# evaluating doesn't look a layout up, so one that doesn't exist only shows when it's built
+nix build --no-link "path:${STAGE}#nixosConfigurations.${FLAKE_ATTR}.config.console.keyMap" ||
+  die "couldn't build the keymap for $KEYBOARD_LAYOUT${KEYBOARD_VARIANT:+ ($KEYBOARD_VARIANT)}; the error above says whether that layout exists. Nothing was changed"
 DISKO=$(nix build -L --no-link --print-out-paths \
   "path:${STAGE}#nixosConfigurations.${FLAKE_ATTR}.config.system.build.destroyFormatMount")
 
@@ -376,7 +375,7 @@ if [[ ${CONFIRM:-} != YES ]]; then
   read -r -p "Type $(basename "$DISK") to erase it and install: " confirm
   [[ $confirm == "$(basename "$DISK")" ]] || die "aborted; nothing was changed"
 fi
-check_disk_identity
+check_disk_identity "$DISK" "$DISK_ID"
 
 stage partition
 info "partitioning (LUKS passphrase next)"

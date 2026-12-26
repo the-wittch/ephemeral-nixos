@@ -113,11 +113,12 @@ func (m model) viewSecrets(w int) ([]string, string) {
 		out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("Easy to guess: "+weak+"."))
 	}
 	out = append(out, m.gap()...)
-	switch {
-	case m.liveLayout == m.a.Layout && m.a.Layout != "us":
-		out = append(out, "   "+sGreen.Render(g.done)+" "+sSub.Render("This screen types with "+m.a.Layout+", like the prompt at boot."))
-	case m.a.Layout != "us":
-		out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("This screen can't switch to "+m.a.Layout+", but you'll type it with "+m.a.Layout+" at boot."),
+	switch layout := keymap(m.a.Layout, m.a.Variant); {
+	case layout == "us":
+	case m.liveLayout == layout:
+		out = append(out, "   "+sGreen.Render(g.done)+" "+sSub.Render("This screen types with "+layout+", like the prompt at boot."))
+	default:
+		out = append(out, "   "+sYellow.Render(g.warn+" ")+sSub.Render("This screen can't switch to "+layout+", but you'll type it with "+layout+" at boot."),
 			"     "+sSub.Render("Use characters that are in the same place on both keyboards."))
 	}
 	out = append(out, "   "+sSub.Render("A few random words are easy to type and hard to guess."))
