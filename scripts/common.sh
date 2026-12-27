@@ -102,7 +102,7 @@ $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed
   local group
   group=$(storage_member "$d") || (($? == 1)) || die "lsblk can't read $d"
   if [[ -n $group ]] && ! allowed ALLOW_STORAGE_MEMBER; then
-    die "$d is part of $group. Erasing it removes all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
+    die "$d is part of $group. Erasing it removes or breaks all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
   fi
 }
 
@@ -121,7 +121,8 @@ holds_installer_image() {
 }
 
 # disko runs vgremove -f or zpool destroy -f on these, which also wipes the rest of the
-# group or pool on other disks
+# group or pool on other disks. A btrfs filesystem on several disks only loses this one, but
+# unless it keeps two copies of everything that breaks it.
 storage_member() {
   local fstypes
   # called in a subshell, so its caller has to stop
@@ -133,8 +134,20 @@ storage_member() {
   elif grep -qE '^[a-z]+_raid_member$' <<<"$fstypes"; then
     echo "a RAID array"
   else
-    return 1
+    shares_btrfs "$1" || return
+    echo "a btrfs filesystem on several disks"
   fi
+}
+
+# each disk of a btrfs filesystem has its UUID; nothing in the type says there are others
+shares_btrfs() {
+  local uuids own all
+  uuids=$(lsblk -nro FSTYPE,UUID -- "$1" | awk '$1 == "btrfs" && $2 { print $2 }') || return 2
+  [[ -n $uuids ]] || return 1
+  own=$(lsblk -nrpo NAME -- "$1") && all=$(lsblk -nrpo NAME,FSTYPE,UUID) || return 2
+  awk 'FILENAME == ARGV[1] { uuid[$1]; next } FILENAME == ARGV[2] { own[$1]; next }
+    $2 == "btrfs" && $3 in uuid && !($1 in own) { found = 1 }
+    END { exit !found }' <(echo "$uuids") <(echo "$own") <(echo "$all")
 }
 
 disk_in_use() {

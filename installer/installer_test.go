@@ -85,6 +85,26 @@ func TestStorageMemberIsRefused(t *testing.T) {
 	}
 }
 
+func TestBtrfsOnSeveralDisksIsRefused(t *testing.T) {
+	sample := func(other string) []byte {
+		return []byte(`{"blockdevices": [
+ {"name":"sda","path":"/dev/sda","type":"disk","size":500107862016,"mountpoints":[null],"fstype":null,"uuid":null,
+  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":500106813440,"mountpoints":[null],"fstype":"btrfs","uuid":"one"}]},
+ {"name":"sdb","path":"/dev/sdb","type":"disk","size":500107862016,"mountpoints":[null],"fstype":"btrfs","uuid":"` + other + `"}]}`)
+	}
+	for other, want := range map[string]string{"one": "btrfs", "two": ""} {
+		disks, err := parseDisks(sample(other))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range disks {
+			if d.Member != want || (model{}).diskUsable(d) != (want == "") {
+				t.Errorf("%s beside btrfs %q: member %q, want %q", d.Path, other, d.Member, want)
+			}
+		}
+	}
+}
+
 func TestStepOf(t *testing.T) {
 	cases := map[string]int{
 		"::stage partition":                                1,

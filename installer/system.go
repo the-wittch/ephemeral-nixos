@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -27,7 +28,7 @@ type disk struct {
 	InUse                           bool
 	// an ISO written to it, like the stick this runs from; refused even when it isn't mounted
 	Installer bool
-	// "LVM", "ZFS", "RAID" or empty
+	// "LVM", "ZFS", "RAID", "btrfs" or empty
 	Member     string
 	Partitions []partition
 	// common.sh's disk_identity, when it was listed
@@ -43,6 +44,7 @@ type lsblkDev struct {
 	Model       *string    `json:"model"`
 	Serial      *string    `json:"serial"`
 	FSType      *string    `json:"fstype"`
+	UUID        *string    `json:"uuid"`
 	Label       *string    `json:"label"`
 	PartLabel   *string    `json:"partlabel"`
 	Mountpoints []*string  `json:"mountpoints"`
@@ -104,6 +106,18 @@ func storageMember(d lsblkDev) string {
 	return ""
 }
 
+// the UUIDs of the btrfs filesystems on a disk; every disk of one that spans several has the same
+func btrfsUUIDs(d lsblkDev) map[string]bool {
+	out := map[string]bool{}
+	if id := str(d.UUID); str(d.FSType) == "btrfs" && id != "" {
+		out[id] = true
+	}
+	for _, c := range d.Children {
+		maps.Copy(out, btrfsUUIDs(c))
+	}
+	return out
+}
+
 // A function from scripts/common.sh, run from the screens, so they and install.sh detect and
 // identify things with the same code.
 func commonSh(scriptsDir, fn string, args ...string) (string, error) {
@@ -123,6 +137,12 @@ func parseDisks(data []byte) ([]disk, error) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
 	}
+	btrfsOn := map[string]int{}
+	for _, d := range out.Devices {
+		for id := range btrfsUUIDs(d) {
+			btrfsOn[id]++
+		}
+	}
 	var disks []disk
 	for _, d := range out.Devices {
 		// zram is swap in memory, not somewhere to install
@@ -130,6 +150,11 @@ func parseDisks(data []byte) ([]disk, error) {
 			continue
 		}
 		dk := disk{Path: d.Path, Name: d.Name, Tran: str(d.Tran), Model: str(d.Model), Serial: str(d.Serial), Size: d.Size, InUse: inUse(d), Installer: hasISO(d), Member: storageMember(d)}
+		for id := range btrfsUUIDs(d) {
+			if dk.Member == "" && btrfsOn[id] > 1 {
+				dk.Member = "btrfs"
+			}
+		}
 		for _, p := range d.Children {
 			if p.Type != "part" {
 				continue
@@ -153,7 +178,7 @@ func listDisks() ([]disk, error) {
 		}
 		return parseDisks(b)
 	}
-	out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,TRAN,MODEL,SERIAL,MOUNTPOINTS,FSTYPE,LABEL,PARTLABEL").Output()
+	out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,TRAN,MODEL,SERIAL,MOUNTPOINTS,FSTYPE,UUID,LABEL,PARTLABEL").Output()
 	if err != nil {
 		return nil, fmt.Errorf("lsblk: %w", err)
 	}

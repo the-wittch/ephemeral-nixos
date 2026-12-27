@@ -20,11 +20,13 @@ fake lsblk '
 case "$*" in
   *PKNAME,PARTLABEL*) printf "%b" "${FAKE_LABELS:-}" ;;
   *-dnbo\ SIZE*) echo "$FAKE_SIZE" ;;
+  *NAME,FSTYPE,UUID*) printf "%b" "${FAKE_ALL_UUIDS:-}" ;;
+  *FSTYPE,UUID*) printf "%b" "${FAKE_UUIDS:-}" ;;
   *FSTYPE*) printf "%b" "${FAKE_FSTYPES:-}" ;;
   *MOUNTPOINTS*) printf "%b" "${FAKE_MOUNTS:-}" ;;
   *-ndo\ TYPE*) echo "${FAKE_KIND:-disk}" ;;
   *-nro\ TYPE*) printf "%b" "${FAKE_TYPES:-disk\n}" ;;
-  *-nlpo\ NAME*) printf "/dev/vda\n/dev/vda1\n/dev/vda2\n" ;;
+  *-nlpo\ NAME* | *-nrpo\ NAME*) printf "/dev/vda\n/dev/vda1\n/dev/vda2\n" ;;
   *-dbP*) echo "SERIAL=\"${FAKE_SERIAL:-}\" WWN=\"\" SIZE=\"68719476736\" MODEL=\"Same Disk\"" ;;
 esac'
 fake udevadm '[[ -z ${FAKE_UDEV_FAILS:-} ]] || exit 1; echo "${FAKE_ID_PATH:-}"'
@@ -76,6 +78,11 @@ expect "a ZFS member is found" "[[ \$(FAKE_FSTYPES='\nvfat\nzfs_member\n' storag
 expect "an md RAID member is found" "[[ \$(FAKE_FSTYPES='\nlinux_raid_member\n' storage_member /dev/vda) == 'a RAID array' ]]" succeeds
 expect "a firmware RAID member is found" "FAKE_FSTYPES='isw_raid_member\n' storage_member /dev/vda" succeeds
 expect "a plain disk isn't a member" "FAKE_FSTYPES='\nvfat\ncrypto_LUKS\nntfs\n' storage_member /dev/vda" fails
+btrfs="FAKE_FSTYPES='\nbtrfs\n' FAKE_UUIDS='\nvfat AB12\nbtrfs one\n'"
+expect "a btrfs filesystem that's also on another disk is found" \
+  "export $btrfs FAKE_ALL_UUIDS='/dev/vda\n/dev/vda2 btrfs one\n/dev/sdb btrfs one\n'; [[ \$(storage_member /dev/vda) == 'a btrfs filesystem on several disks' ]]" succeeds
+expect "btrfs on this disk alone isn't a member" \
+  "export $btrfs FAKE_ALL_UUIDS='/dev/vda\n/dev/vda1 btrfs one\n/dev/vda2 btrfs one\n/dev/sdb btrfs two\n/dev/sdc ext4 one\n'; storage_member /dev/vda" fails
 
 overrides=(ALLOW_DISK_IN_USE ALLOW_INSTALLER_IMAGE ALLOW_STORAGE_MEMBER)
 for o in "${overrides[@]}"; do
@@ -103,6 +110,10 @@ for o in "${overrides[@]}"; do
   expect "validate_disk refuses what $o is for" "export ${refusals[$o]}; $disk" fails
   expect "$o=1 gets validate_disk past it" "export ${refusals[$o]} $o=1; $disk" succeeds
 done
+spanning="FAKE_UUIDS='btrfs one\n' FAKE_ALL_UUIDS='/dev/vda btrfs one\n/dev/sdb btrfs one\n'"
+expect "validate_disk refuses btrfs on several disks" "export $spanning; $disk" fails
+expect "btrfs is refused when the other disks can't be read" "export $spanning FAKE_LSBLK_FAILS=NAME,FSTYPE; $disk" fails
+expect "ALLOW_STORAGE_MEMBER=1 gets validate_disk past it" "export $spanning ALLOW_STORAGE_MEMBER=1; $disk" succeeds
 expect "the disk that was chosen is accepted" "FAKE_ID_PATH=a; export FAKE_ID_PATH; check_disk_identity /dev/sdb \"\$(disk_identity /dev/sdb)\"" succeeds
 expect "another disk under the same name is refused" "check_disk_identity /dev/sdb \"\$(FAKE_ID_PATH=a disk_identity /dev/sdb)\"" fails
 

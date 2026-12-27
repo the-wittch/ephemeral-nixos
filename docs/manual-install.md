@@ -15,7 +15,7 @@ printf '{\n  "username": "nixuser",\n  "diskDevice": "/dev/vda",\n  "desktop": "
 nano settings.json
 ```
 
-Run the installer's checks on the disk `settings.json` names, and erase it only if they pass. They refuse a partition, a disk that's in use or holds an installer image, one that's part of an LVM volume group, ZFS pool or RAID array, and another disk with partitions from an earlier install.
+Run the installer's checks on the disk `settings.json` names, and erase it only if they pass. They refuse a partition, a disk that's in use or holds an installer image, one that's part of an LVM volume group, ZFS pool, RAID array or btrfs filesystem on several disks, and another disk with partitions from an earlier install.
 
 > [!WARNING]
 > This erases the whole disk named in `diskDevice`. It lists the disk and asks you to type `yes`, then asks for the new LUKS passphrase.
