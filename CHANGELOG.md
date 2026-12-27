@@ -2,7 +2,23 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
-## 3.21.7
+## 3.22.0
+
+### Changed
+
+- The review only accepts the disk that was on the screen when it was picked. If it was swapped, removed, mounted or partitioned since, or can't be read, the installer goes back to the disk list, and the name has to be typed again. "Try again" checks this too.
+- The plain prompts ask for the login password twice, and before the disk is erased instead of after.
+- Starting the installer again after a failed install and picking Install closes what that attempt left open, so the disk isn't listed as in use.
+- The two bootstrap scripts no longer set defaults for the answers; `install.sh` has the same ones.
+- The screens hand `install.sh` a finished `settings.json`. The variables for unattended installs and `--answers` work as before.
+- An install test run also builds the ISO and boots it, so an ISO that doesn't boot is found before the release is tagged.
+- New installs get config [v6.11.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+
+### Added
+
+- A disk that's part of a btrfs filesystem on several disks is refused, like one from an LVM volume group, ZFS pool or RAID array. `ALLOW_STORAGE_MEMBER=1` lifts it.
+- After a failed build, leaving the screens prints a command that goes on without formatting and downloading again.
+- The welcome screen says when the date is wrong or the network blocks downloads, instead of "Not connected", and warns under 6 GiB of memory.
 
 ### Fixed
 
@@ -11,6 +27,14 @@ Breaking changes are listed first in each release, with what to do about them. R
 - The disk that gets erased is always the one you picked from the list. If another disk took its name before you confirmed, the installer could go on with that one; now it goes back to the list.
 - The small install no longer turns on Secure Boot, encrypted DNS or fingerprint login that was ticked before switching from Full, or that the review doesn't show.
 - A swap size without a unit, such as `16`, and a keyboard layout that doesn't exist are refused before the disk is erased instead of after.
+- Right before erasing, `install.sh` repeats every check on the disk, not only that it's the same one: evaluating the system takes minutes, in which it can be mounted, or a disk with an earlier install plugged in.
+- A disk or partition labels that `lsblk` can't read are refused. Before, they could count as free.
+- Going back to the disk list when no disk can be used crashed the installer.
+- An app unticked from the review and left with esc was still installed, and a change of desktop there left the old desktop's apps in.
+- If only the partition table of an old Ephemeral disk had been removed, the installer could take over the old encrypted system, files included, when the passphrase was the same. It stops now, and trying again formats the disk.
+- Every failure says what state the disk is in, and the failed screen shows the error itself instead of that line. It no longer says trying again formats the disk "again" when nothing was formatted.
+- An install that was killed shows as failed instead of installing for ever, a second copy of the installer can't disturb a running install, and the last lines of output are always shown.
+- README: the commit to compare an ISO's attestation with is in `RELEASE` on `main`, not on the release's tag.
 
 ## 3.21.6
 
