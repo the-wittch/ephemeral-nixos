@@ -6,6 +6,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 ### Changed
 
+- New installs get config [v6.12.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
 - The cursor in the installer's text fields is a mauve block. It used to be dark on dark, and hard to see.
 
 ### Fixed
