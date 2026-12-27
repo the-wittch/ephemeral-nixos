@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // apps for another desktop than the one picked aren't shown, and without a desktop only the
@@ -102,7 +102,7 @@ func (m *model) closeSearch() {
 	m.appIdx, m.appPane = 0, 0
 }
 
-func (m model) keySearch(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keySearch(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	res := m.searchResults()
 	switch k.String() {
 	case "enter", "esc":
@@ -127,7 +127,7 @@ func (m model) keySearch(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m model) keyApps(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyApps(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.appSearching {
 		return m.keySearch(k)
 	}
@@ -164,7 +164,7 @@ func (m model) keyApps(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else if m.appPane == 1 && m.appIdx < len(apps)-1 {
 			m.appIdx++
 		}
-	case "x", " ":
+	case "x", "space":
 		if m.appPane == 1 && m.appIdx < len(apps) {
 			id := apps[m.appIdx].ID
 			m.picked[id] = !m.picked[id]

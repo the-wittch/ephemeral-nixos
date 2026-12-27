@@ -51,9 +51,7 @@ buildGoModule {
       (lib.fileset.fileFilter (f: f.hasExt "go") ./.)
     ];
   };
-  vendorHash = "sha256-SrgBd+Kqtd16g9enhR+Dj53iOpqS8roofuzkX+zY/AE=";
-  # the module is ephemeral-install, so the binary is named that; internal/early is a library
-  subPackages = [ "." ];
+  vendorHash = "sha256-w0Nw5kADlbTJNm3q87she0XNoHvTkZe8TF4HnHLOTdA=";
 
   env.CGO_ENABLED = "0";
   ldflags = [ "-X main.version=v${version}" ];

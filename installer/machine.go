@@ -1,6 +1,6 @@
 package main
 
-import tea "github.com/charmbracelet/bubbletea"
+import tea "charm.land/bubbletea/v2"
 
 var machineFields = []struct{ label, help string }{
 	{"Hostname", "the computer's name on the network, such as my-laptop"},
@@ -28,7 +28,7 @@ func (m *model) focusMachine() tea.Cmd {
 	return cmd
 }
 
-func (m model) keyMachine(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyMachine(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	last := len(m.machineIn) - 1
 	switch k.String() {
 	case "up", "shift+tab":

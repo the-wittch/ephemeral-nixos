@@ -12,6 +12,11 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv("RUN_MAIN") != "" {
+		os.Args = []string{"ephemeral-install", "--dry-run", "--no-effects"}
+		main()
+		os.Exit(0)
+	}
 	var err error
 	if rules, err = loadContract(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

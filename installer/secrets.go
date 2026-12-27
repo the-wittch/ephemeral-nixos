@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 var secretLabels = []string{"Passphrase", "Again", "Password", "Again"}
@@ -42,7 +42,7 @@ func (m *model) focusSecret() tea.Cmd {
 	return cmd
 }
 
-func (m model) keySecrets(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keySecrets(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	last := len(m.secretIn) - 1
 	switch k.String() {
 	case "up", "shift+tab":
