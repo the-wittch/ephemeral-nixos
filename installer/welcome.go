@@ -62,7 +62,7 @@ func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) viewWelcome(w int) ([]string, string) {
 	var out []string
 	out = append(out, strings.Split(renderWord(m.spinFrame, m.age(), m.cfg.effects), "\n")...)
-	out = append(out, sSub.Render("NixOS on an encrypted disk, with a root that's wiped on every boot"), "")
+	out = append(out, sSub.Render("NixOS on an encrypted disk, with a fresh root at every boot"), "")
 
 	var status string
 	switch {

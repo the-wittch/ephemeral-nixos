@@ -4,7 +4,7 @@
 
 <img width="1920" height="1080" alt="The Ephemeral Nix wallpaper: a neon NixOS snowflake breaking up into pixels above EPHEMERAL NIX" src="docs/images/wallpaper.png" />
 
-An installer for NixOS on an encrypted btrfs disk where `/` is wiped on every boot. Only `/home` and a short list of system paths survive, on `/persist`. You pick Plasma, GNOME, niri or Umbriel (both with Noctalia) during the install.
+An installer for NixOS on an encrypted btrfs disk where every boot starts with a fresh `/`. Only `/home` and a short list of system paths are kept, on `/persist`. The previous `/` can still be looked at until the next boot, or for about a day. You pick Plasma, GNOME, niri or Umbriel (both with Noctalia) during the install.
 
 More at [ephemeral-nix.sh](https://ephemeral-nix.sh/).
 
@@ -21,7 +21,7 @@ Machine details (hostname, user, disk, desktop) live in `settings.json`, which i
 ## Limits
 
 - x86_64 with UEFI, Secure Boot off for the install. The installer can [set it up](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#secure-boot) with keys made on the machine. See [Hardware](docs/hardware.md) for what's been tested.
-- Installing wipes the whole disk, and reinstalling wipes it again, `/persist` included. Make a [backup](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first. No dual boot.
+- Installing wipes the whole disk, and reinstalling wipes it again, `/persist` included. Make a [backup](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first. Steam's folder, with the saves games keep in it, and Podman volumes aren't in the backups unless you add them. No dual boot.
 - One user per machine.
 - Suspend works; hibernation doesn't.
 - The disk unlocks with a passphrase. Once Secure Boot is on, the config can add the TPM and a PIN ([TPM unlock](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#tpm-unlock)).
