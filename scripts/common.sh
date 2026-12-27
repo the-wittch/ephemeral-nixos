@@ -43,6 +43,24 @@ nvidia_gpu() {
   return 1
 }
 
+# asks for the login password twice, since root has none and a typo would lock everyone out;
+# sets REPLY
+ask_password() {
+  local again
+  while :; do
+    IFS= read -rs -p "Login password for $1: " REPLY || die "no login password given"
+    echo >&2
+    if [[ -z $REPLY ]]; then
+      echo "  it can't be empty" >&2
+      continue
+    fi
+    IFS= read -rs -p "The same again: " again || die "no login password given"
+    echo >&2
+    [[ $REPLY != "$again" ]] || return 0
+    echo "  the two aren't the same; type it again" >&2
+  done
+}
+
 warn_luks_layout() {
   [[ "$1${2:-}" == us ]] && return 0
   set -- "$1${2:+ ($2)}"

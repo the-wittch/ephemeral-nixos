@@ -248,6 +248,16 @@ setup_mode && SETUP_MODE_BEFORE=true
 validate_flake_attr "$FLAKE_ATTR"
 if [[ -n $PASSWORD_HASH ]]; then
   [[ $PASSWORD_HASH == '$'* && $PASSWORD_HASH != *[[:space:]:]* ]] || die "PASSWORD_HASH must be a crypt hash, e.g. from mkpasswd -m yescrypt"
+else
+  echo
+  ask_password "$INSTALL_USERNAME"
+  if command -v mkpasswd >/dev/null; then
+    PASSWORD_HASH=$(printf %s "$REPLY" | mkpasswd -m yescrypt --stdin)
+  else
+    PASSWORD_HASH=$(printf %s "$REPLY" | nix shell --inputs-from "path:$FLAKE_ROOT" nixpkgs#mkpasswd -c mkpasswd -m yescrypt --stdin)
+  fi
+  REPLY=
+  [[ -n $PASSWORD_HASH ]] || die "mkpasswd gave no hash for the password"
 fi
 if [[ -n $HARDWARE_CONFIG ]]; then
   [[ -f $HARDWARE_CONFIG ]] || die "HARDWARE_CONFIG is not a file: $HARDWARE_CONFIG"
@@ -442,21 +452,9 @@ if [[ -f ${connections[0]} ]]; then
   info "copied ${#connections[@]} network connection(s) from this live system"
 fi
 
-if [[ -n $PASSWORD_HASH ]]; then
-  HASH=$PASSWORD_HASH
-else
-  info "login password for ${INSTALL_USERNAME}"
-  if command -v mkpasswd >/dev/null; then
-    HASH=$(mkpasswd -m yescrypt)
-  else
-    HASH=$(nix shell --inputs-from "path:${STAGE}" nixpkgs#mkpasswd -c mkpasswd -m yescrypt)
-  fi
-fi
-[[ -n $HASH ]] || die "empty password hash (mkpasswd failed or cancelled)"
-
 (
   umask 077
-  printf '%s\n' "$HASH" >"/mnt/persist/passwords/${INSTALL_USERNAME}"
+  printf '%s\n' "$PASSWORD_HASH" >"/mnt/persist/passwords/${INSTALL_USERNAME}"
 )
 chmod 600 "/mnt/persist/passwords/${INSTALL_USERNAME}"
 sync

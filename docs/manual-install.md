@@ -33,7 +33,7 @@ The subvolume list should include `root-blank`. Then the hardware, the password 
 sudo nixos-generate-config --no-filesystems --root /mnt --show-hardware-config > hardware-configuration.nix
 sudo mkdir -p /mnt/persist/passwords /mnt/persist/etc/ssh /mnt/persist/etc/nixos /mnt/persist/home/nixuser
 sudo chmod 700 /mnt/persist/passwords /mnt/persist/home/nixuser
-mkpasswd -m yescrypt | sudo tee /mnt/persist/passwords/nixuser >/dev/null
+bash -c 'SCRIPT_DIR=scripts; source scripts/common.sh; ask_password nixuser; printf %s "$REPLY" | mkpasswd -m yescrypt --stdin' | sudo tee /mnt/persist/passwords/nixuser >/dev/null
 sudo chmod 600 /mnt/persist/passwords/nixuser
 sudo cp flake.nix flake.lock .gitignore settings.json hardware-configuration.nix /mnt/persist/etc/nixos/
 sudo cp -r /mnt/persist/etc/nixos /mnt/persist/etc/nixos-install

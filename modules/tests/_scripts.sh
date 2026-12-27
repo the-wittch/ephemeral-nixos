@@ -164,6 +164,18 @@ for swap in 0 16 0G 1M; do
 done
 expect "a layout other than plain us gets the passphrase warning" "[[ -z \$(warn_luks_layout us '') && \$(warn_luks_layout us dvorak) == *'us (dvorak)'* && \$(warn_luks_layout de '') == *\"'de'\"* ]]" succeeds
 
+ask="ask_password alice; [[ \$REPLY == 'correct horse' ]]"
+expect "the login password is asked for twice" "{ $ask; } <<<'correct horse
+correct horse'" succeeds
+expect "a mistyped login password is asked for again" "{ $ask; } <<<'correct horse
+correct hose
+correct horse
+correct horse'" succeeds
+expect "an empty login password is asked for again" "{ $ask; } <<<'
+correct horse
+correct horse'" succeeds
+expect "a login password typed once is refused" "ask_password alice <<<'correct horse'" fails
+
 mkdir -p "$work/fresh" "$work/old/etc"
 expect "an empty /persist after partitioning is accepted" "check_formatted $work/fresh" succeeds
 expect "files from an earlier install in /persist are refused" "check_formatted $work/old" fails
