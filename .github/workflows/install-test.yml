@@ -39,10 +39,35 @@ jobs:
         timeout-minutes: 50
         run: nix build path:.#checks.x86_64-linux.install -L --no-link
 
+  # the install test never boots the image itself, and once a release is tagged its version is used up
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: free disk space
+        run: sudo sh -c "rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost &" &
+      - name: enable kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: build the ISO and boot it
+        timeout-minutes: 50
+        run: |
+          printf '{"username": "alice"}\n' > settings.json
+          cp hardware-configuration.example.nix hardware-configuration.nix
+          nix build path:.#iso -L
+          nix shell --inputs-from path:. nixpkgs#qemu_kvm nixpkgs#socat nixpkgs#imagemagick_light nixpkgs#tesseract4 -c .github/iso-boot.sh result/iso/*.iso
+
   # the "release tags stay put" ruleset only lets a tag onto a commit with this status
   passed:
-    needs: install-test
+    needs: [install-test, iso]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       statuses: write
     steps:
@@ -54,10 +79,12 @@ jobs:
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=install-test \
             -f description="installed and booted" -f target_url="$RUN" --silent
 
+  # Every step looks at what's already there, so after a failure "re-run failed jobs" carries on.
   release:
-    needs: install-test
+    needs: [install-test, iso]
     if: inputs.release && startsWith(github.ref_name, 'automation/config-')
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       actions: write
       checks: read
@@ -78,33 +105,49 @@ jobs:
           PR_TOKEN: ${{ secrets.FOLLOW_CONFIG_TOKEN }}
         run: |
           set -euo pipefail
-          pr=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')
-          [[ -n $pr ]] || { echo "no open PR for $BRANCH"; exit 1; }
-          # the PR's CHANGELOG entry is for the release after the one in its RELEASE, so a release
-          # since it was opened would take the same version
-          base=$(git show "origin/$BRANCH:RELEASE" | sed -n 's/^TAG=//p')
-          newest=$(git ls-remote --tags --refs origin 'v*.*.*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
-          if [[ $newest != "$base" ]]; then
-            echo "::error::$newest came out after this PR was opened from $base. Close it; follow config opens a new one."
+          GH_TOKEN=$PR_TOKEN gh api "repos/$GITHUB_REPOSITORY" --silent || {
+            echo "::error::FOLLOW_CONFIG_TOKEN is missing or expired. Make a new one with pull request write access to this repo."
             exit 1
-          fi
-          # The PR starts ci.yml beside this test, and main won't take the PR until it passes.
-          # That run is followed by itself: the PR's list of checks can show a stale or skipped copy.
+          }
+          pr=$(gh pr list --head "$BRANCH" --state all --json number,state -q 'map(select(.state != "CLOSED"))[0].number // empty')
+          [[ -n $pr ]] || { echo "no open or merged PR for $BRANCH"; exit 1; }
           head=$(gh pr view "$pr" --json headRefOid -q .headRefOid)
-          run=$(gh run list --workflow ci.yml --branch "$BRANCH" --commit "$head" --json databaseId -q '.[0].databaseId // empty')
-          [[ -n $run ]] || { echo "no CI run for $head on $BRANCH"; exit 1; }
-          gh run watch "$run" --exit-status --interval 30
-          gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head"
+          [[ $head == "$GITHUB_SHA" ]] || { echo "::error::$BRANCH moved on from the commit that was tested"; exit 1; }
+          # still there once the branch is deleted
+          git fetch -q origin "refs/pull/$pr/head"
+
+          old_tag=$(git show "$GITHUB_SHA:RELEASE" | sed -n 's/^TAG=//p')
+          old_rev=$(git show "$GITHUB_SHA:RELEASE" | sed -n 's/^COMMIT=//p')
+          [[ $old_tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $old_rev =~ ^[0-9a-f]{40}$ ]] || { echo "can't read RELEASE"; exit 1; }
+          IFS=. read -r major minor patch <<<"${old_tag#v}"
+          next="v$major.$minor.$((patch + 1))"
+          grep -q "^## ${next#v}$" <<<"$(git show "$GITHUB_SHA:CHANGELOG.md")" || { echo "CHANGELOG has no ${next#v} entry"; exit 1; }
+
+          if [[ $(gh pr view "$pr" --json state -q .state) == OPEN ]]; then
+            # the PR's CHANGELOG entry is for the release after the one in its RELEASE, so a release
+            # since it was opened would take the same version
+            newest=$(git ls-remote --tags --refs origin 'v*.*.*' | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+            if [[ $newest != "$old_tag" ]]; then
+              echo "::error::$newest came out after this PR was opened from $old_tag. Close it; follow config opens a new one."
+              exit 1
+            fi
+            # The PR starts ci.yml beside this test, and main won't take the PR until it passes.
+            # That run is followed by itself: the PR's list of checks can show a stale or skipped copy.
+            run=$(gh run list --workflow ci.yml --branch "$BRANCH" --commit "$head" --json databaseId -q '.[0].databaseId // empty')
+            [[ -n $run ]] || { echo "no CI run for $head on $BRANCH"; exit 1; }
+            gh run watch "$run" --exit-status --interval 30
+            # with everything on main in the branch, the squash has the tree that was tested
+            git fetch -q origin main
+            if ! git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
+              echo "::error::main has moved on since $BRANCH was opened, so merging it isn't what was tested. Close the PR; follow config opens a new one."
+              exit 1
+            fi
+            gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head"
+          fi
           sha=$(gh pr view "$pr" --json mergeCommit -q .mergeCommit.oid)
           git fetch -q origin main
           git switch -q -c pin "$sha"
 
-          old_tag=$(sed -n 's/^TAG=//p' RELEASE)
-          old_rev=$(sed -n 's/^COMMIT=//p' RELEASE)
-          [[ $old_tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $old_rev =~ ^[0-9a-f]{40}$ ]] || { echo "can't read RELEASE"; exit 1; }
-          IFS=. read -r major minor patch <<<"${old_tag#v}"
-          next="v$major.$minor.$((patch + 1))"
-          grep -q "^## ${next#v}$" CHANGELOG.md || { echo "CHANGELOG has no ${next#v} entry"; exit 1; }
           config=$(grep -oE 'ephemeral-nixos-config/v[0-9]+\.[0-9]+\.[0-9]+' flake.nix | cut -d/ -f2)
 
           # The test ran on the branch; the tag goes on the squash of it, which the tag rules only
@@ -117,10 +160,27 @@ jobs:
             -f description="the install test of ${GITHUB_SHA:0:7}, the same tree" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
           # a draft makes no tag of its own, and the iso workflow needs one to check out
-          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$next" -f sha="$sha" --silent
-          gh release create "$next" --draft --verify-tag --title "$next" --notes "New installs get config $config."
-          # a tag made with the default token doesn't start the iso workflow
-          gh workflow run iso.yml -f tag="$next"
+          tagged=$(git ls-remote --tags --refs origin "$next" | cut -f1)
+          if [[ -z $tagged ]]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$next" -f sha="$sha" --silent
+          elif [[ $tagged != "$sha" ]]; then
+            echo "::error::$next is already on another commit, $tagged"
+            exit 1
+          fi
+          draft=$(gh release view "$next" --json isDraft -q .isDraft 2>/dev/null) || draft=
+          if [[ -z $draft ]]; then
+            gh release create "$next" --draft --verify-tag --title "$next" --notes "New installs get config $config."
+          fi
+          if [[ $draft != false ]]; then
+            # a tag made with the default token doesn't start the iso workflow
+            gh workflow run iso.yml -f tag="$next"
+          fi
+
+          pinned=$(git show origin/main:RELEASE | sed -n 's/^TAG=//p')
+          if [[ $pinned != "$old_tag" ]]; then
+            echo "main already points at $pinned"
+            exit 0
+          fi
 
           t=${old_tag//./\\.}
           sed -i -E -e "s/$old_rev/$sha/g" -e "s#(TAG=)$t( |\$)#\1$next\2#g" -e "s#(ephemeral-nixos/)$t/#\1$next/#g" \
@@ -140,7 +200,9 @@ jobs:
           # the token stays in the environment instead of .git/config
           # shellcheck disable=SC2016 # the helper expands it when git runs it
           git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; printf "password=%s\n" "$GH_TOKEN"; }; f' \
-            push origin "HEAD:refs/heads/$branch"
-          GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "pin $next" \
-            --body "Points the install instructions at $next."
+            push --force origin "HEAD:refs/heads/$branch"
+          if [[ -z $(gh pr list --head "$branch" --state open --json number -q '.[].number') ]]; then
+            GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "pin $next" \
+              --body "Points the install instructions at $next."
+          fi
           gh pr merge "$branch" --squash --auto --delete-branch

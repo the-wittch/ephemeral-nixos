@@ -10,6 +10,7 @@ permissions: {}
 jobs:
   pin:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: write
@@ -34,10 +35,15 @@ jobs:
             exit 0
           fi
           branch="automation/config-$latest"
-          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+          # the PR and not the branch, which is also there after a run that stopped halfway
+          if [[ -n $(gh pr list --head "$branch" --state open --json number -q '.[].number') ]]; then
             echo "$branch is already open"
             exit 0
           fi
+          GH_TOKEN=$PR_TOKEN gh api "repos/$GITHUB_REPOSITORY" --silent || {
+            echo "::error::FOLLOW_CONFIG_TOKEN is missing or expired. Make a new one with pull request write access to this repo."
+            exit 1
+          }
 
           sed -i -E "s#(ephemeral-nixos-config/)v[0-9]+\.[0-9]+\.[0-9]+\"#\1$latest\"#" flake.nix README.md
           nix flake update ephemeral
@@ -53,7 +59,7 @@ jobs:
           # the token stays in the environment instead of .git/config
           # shellcheck disable=SC2016 # the helper expands it when git runs it
           git -c credential.helper= -c credential.helper='!f() { echo username=x-access-token; printf "password=%s\n" "$GH_TOKEN"; }; f' \
-            push origin "$branch"
+            push --force origin "$branch"
           GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "use config $latest" \
             --body "Points new installs at config $latest. If the install test passes, this merges itself and v$next is released."
           gh workflow run install-test.yml --ref "$branch" -f release=true
