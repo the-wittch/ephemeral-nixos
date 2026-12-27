@@ -1,6 +1,6 @@
 # Changelog
 
-Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 are on the [releases page](https://github.com/the-wittch/ephemeral-nixos/releases).
+Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
 ## 3.21.7
 
@@ -127,7 +127,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 ### Changed
 
 - New installs get config [v6.0.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
-- Handheld is no longer on the Desktop screen, and the controller can't be used to install, while the handheld desktop is reworked away from releases. With it go the on-screen keyboard, the Wi-Fi screen (connect in the live system's own settings first, as before 3.14.0), the button passphrase and writing which handheld it is to `settings.json`. To install a handheld as it was, use [3.15.0](https://github.com/the-wittch/ephemeral-nixos/releases/tag/v3.15.0).
+- Handheld is no longer on the Desktop screen, and the controller can't be used to install: the config no longer has the handheld desktop. With it go the on-screen keyboard, the Wi-Fi screen (connect in the live system's own settings first, as before 3.14.0), the button passphrase and writing which handheld it is to `settings.json`.
 
 ## 3.15.0
 
