@@ -302,6 +302,9 @@ func (m model) viewEnd(w int) ([]string, string) {
 				kept = "This try didn't change the disk. Your answers are kept."
 			}
 			out = append(out, "", sSub.Render(kept))
+			if m.retryCommand() != "" {
+				out = append(out, sSub.Render("Open a shell instead for a command that keeps what's already downloaded."))
+			}
 		}
 		out = append(out, "")
 		out = append(out, m.stepList(m.curStep)...)
@@ -315,6 +318,20 @@ func (m model) viewEnd(w int) ([]string, string) {
 			sSub.Render("/tmp/ephemeral-install.log. It has no passwords or passphrases in it."))
 	}
 	return out, hint("enter", "select", "↑↓", "move")
+}
+
+// What install.sh said to run to go on without formatting and downloading again, or "" when it
+// didn't get that far. main prints it on leaving, since the shell can't show this screen.
+func (m model) retryCommand() string {
+	if m.step != stFailed {
+		return ""
+	}
+	for _, l := range m.lines {
+		if i := strings.Index(l, "sudo nixos-install "); i >= 0 {
+			return l[i:]
+		}
+	}
+	return ""
 }
 
 func lastError(lines []string) string {

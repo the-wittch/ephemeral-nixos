@@ -107,6 +107,9 @@ func main() {
 	if m.step == stInstalling {
 		fmt.Println("The install keeps running. Run ephemeral-install again to follow it.")
 	}
+	if c := m.retryCommand(); c != "" {
+		fmt.Printf("To go on with this install, keeping what's already downloaded:\n\n  %s\n\nTo start over: ephemeral-install\n", c)
+	}
 	if m.quitTo == "reboot" && !cfg.dryRun {
 		if err := exec.Command("systemctl", "reboot").Run(); err != nil {
 			fmt.Fprintln(os.Stderr, "couldn't reboot:", err)
