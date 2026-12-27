@@ -86,6 +86,7 @@ type model struct {
 
 	optFocus    int
 	vaultIn     textinput.Model
+	socketIn    textinput.Model
 	controldIn  textinput.Model
 	customDNSIn textinput.Model
 
@@ -207,6 +208,7 @@ func newModel(cfg config) model {
 	}
 
 	m.vaultIn = newInput(m.a.Vault, "Personal")
+	m.socketIn = newInput("", "~/.ssh/agent.sock")
 	m.controldIn = newInput("", "abcd1234")
 	m.customDNSIn = newInput("", "194.242.2.2#dns.mullvad.net")
 	// room for four servers, IPv4 and IPv6 for two providers
@@ -330,6 +332,7 @@ func (m *model) enter() tea.Cmd {
 	case stOptions:
 		m.optFocus = 0
 		m.vaultIn.Blur()
+		m.socketIn.Blur()
 		m.controldIn.Blur()
 		m.customDNSIn.Blur()
 	case stApps:
@@ -439,6 +442,8 @@ func (m model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		switch m.optRow() {
 		case optVault:
 			in = &m.vaultIn
+		case optSocket:
+			in = &m.socketIn
 		case optControlDID:
 			in = &m.controldIn
 		case optCustomDNS:

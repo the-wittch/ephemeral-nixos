@@ -69,7 +69,8 @@ type settings struct {
 	Laptop      bool     `json:"laptop"`
 	Fingerprint bool     `json:"fingerprint"`
 	OpenSnitch  bool     `json:"useOpenSnitch"`
-	PassAgent   bool     `json:"usePassSshAgent"`
+	SSHAgent    string   `json:"sshAgent,omitempty"`
+	AgentSocket string   `json:"sshAgentSocket,omitempty"`
 	Vault       string   `json:"passSshVault,omitempty"`
 	DNS         string   `json:"encryptedDns,omitempty"`
 	CustomDNS   []string `json:"customDns,omitempty"`
@@ -97,7 +98,7 @@ type answers struct {
 func defaultAnswers() answers {
 	return answers{settings: settings{
 		Desktop: "umbriel", Nvidia: "none", Layout: "us", Locale: "en_US.UTF-8", Timezone: "UTC",
-		Profile: "full", OpenSnitch: true, Vault: "Personal", DNS: "none",
+		Profile: "full", OpenSnitch: true, SSHAgent: "desktop", Vault: "Personal", DNS: "none",
 		Hostname: "nixos", Username: "nixuser", Swap: "4G",
 	}}
 }
@@ -117,6 +118,16 @@ func readAnswers(path string) (answers, error) {
 	}
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("%s: %w", path, err)
+	}
+	// from before config 7.2.0; an sshAgent next to it is newer
+	if old, ok := fields["usePassSshAgent"]; ok {
+		var on bool
+		if err := json.Unmarshal(old, &on); err != nil {
+			return a, fmt.Errorf("%s: usePassSshAgent: true or false", path)
+		}
+		if _, ok := fields["sshAgent"]; on && !ok {
+			a.SSHAgent = "proton-pass"
+		}
 	}
 	// the id alone is enough to pick Control D
 	if a.ControlDID != "" && a.DNS == "none" {
@@ -140,6 +151,8 @@ func checkAnswerKeys(fields map[string]json.RawMessage) error {
 		case taken[key]:
 		// from before config 7.0.0; controldResolver has always been what turned Control D on
 		case key == "useControlD":
+		// from before config 7.2.0; readAnswers takes it for sshAgent
+		case key == "usePassSshAgent":
 		case rules.settings[key]:
 			errs = append(errs, fmt.Errorf("%s isn't set by the installer; put it in settings.json after the install", key))
 		default:
@@ -180,8 +193,15 @@ func (a answers) check() error {
 	add("locale", checkLocale(a.Locale))
 	add("passphrase", checkPassphrase(a.Passphrase, ""))
 	add("password", checkPassword(a.Password, ""))
-	if a.PassAgent {
+	add("sshAgent", checkSSHAgent(a.SSHAgent))
+	switch a.SSHAgent {
+	case "proton-pass":
 		add("passSshVault", checkVault(a.Vault))
+	case "custom":
+		if a.AgentSocket == "" {
+			add("sshAgentSocket", errors.New(`missing, with "sshAgent": "custom"`))
+		}
+		add("sshAgentSocket", checkSocket(a.AgentSocket))
 	}
 	add("encryptedDns", checkDNS(a.DNS))
 	if a.DNS == "controld" {
@@ -226,6 +246,9 @@ func (a answers) reviewed() answers {
 		a.SecureBoot, a.Fingerprint = false, false
 		a.DNS, a.CustomDNS = "none", nil
 	}
+	if a.Desktop == "none" {
+		a.SSHAgent = "desktop"
+	}
 	return a
 }
 
@@ -234,15 +257,24 @@ func (a answers) settled() answers {
 	full := a.Profile == "full"
 	a.Laptop = hasBattery()
 	a.Extras = a.Extras && full
-	a.PassAgent = a.PassAgent && full
+	// Bitwarden and 1Password are apps on the desktop
+	if !full || a.Desktop == "none" && (a.SSHAgent == "bitwarden" || a.SSHAgent == "1password") {
+		a.SSHAgent = "desktop"
+	}
 	if !full {
 		a.Apps = nil
 		if a.DNS == "controld" {
 			a.DNS = "none"
 		}
 	}
-	if !a.PassAgent {
+	if a.SSHAgent != "proton-pass" {
 		a.Vault = ""
+	}
+	if a.SSHAgent != "custom" {
+		a.AgentSocket = ""
+	}
+	if a.SSHAgent == "desktop" {
+		a.SSHAgent = ""
 	}
 	if a.DNS != "controld" {
 		a.ControlDID = ""

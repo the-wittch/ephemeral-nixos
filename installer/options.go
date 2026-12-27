@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,8 +13,9 @@ type optRow int
 const (
 	optExtras optRow = iota
 	optOpenSnitch
-	optPassAgent
+	optAgent
 	optVault
+	optSocket
 	optDNS
 	optControlDID
 	optCustomDNS
@@ -26,9 +29,15 @@ func (m model) optRows() []optRow {
 	if m.a.Desktop != "none" {
 		rows = append(rows, optOpenSnitch)
 	}
-	rows = append(rows, optPassAgent)
-	if m.a.PassAgent {
-		rows = append(rows, optVault)
+	// without one there's no app to unlock an agent with; one of your own is for settings.json
+	if m.a.Desktop != "none" {
+		rows = append(rows, optAgent)
+		switch m.a.SSHAgent {
+		case "proton-pass":
+			rows = append(rows, optVault)
+		case "custom":
+			rows = append(rows, optSocket)
+		}
 	}
 	rows = append(rows, optDNS)
 	if m.a.DNS == "controld" {
@@ -43,19 +52,27 @@ func (m model) optRows() []optRow {
 	return append(rows, optSecureBoot)
 }
 
-// which of dnsChoices the answers are on
-func (a answers) dnsChoice() int {
-	for i, c := range dnsChoices() {
-		if c.value == a.DNS {
+// which of the choices a value is
+func choiceOf(choices []choice, value string) int {
+	for i, c := range choices {
+		if c.value == value {
 			return i
 		}
 	}
 	return 0
 }
 
-func (a *answers) setDNS(i int) {
-	n := len(dnsChoices())
-	a.DNS = dnsChoices()[((i%n)+n)%n].value
+// the value by places on from this one, round the ends
+func stepChoice(choices []choice, value string, by int) string {
+	n := len(choices)
+	return choices[(choiceOf(choices, value)+by+n)%n].value
+}
+
+func (a answers) dnsChoice() int { return choiceOf(dnsChoices(), a.DNS) }
+
+// a row with a field to type in, which belongs to the row above it
+func (r optRow) isField() bool {
+	return r == optVault || r == optSocket || r == optControlDID || r == optCustomDNS
 }
 
 func (m model) optRow() optRow {
@@ -70,11 +87,14 @@ func (m *model) focusOpt(r optRow) tea.Cmd {
 		}
 	}
 	m.vaultIn.Blur()
+	m.socketIn.Blur()
 	m.controldIn.Blur()
 	m.customDNSIn.Blur()
 	switch r {
 	case optVault:
 		return m.vaultIn.Focus()
+	case optSocket:
+		return m.socketIn.Focus()
 	case optControlDID:
 		return m.controldIn.Focus()
 	case optCustomDNS:
@@ -83,9 +103,15 @@ func (m *model) focusOpt(r optRow) tea.Cmd {
 	return nil
 }
 
-func (m model) optErrs() (vault, controld, custom error) {
-	if m.a.PassAgent {
+func (m model) optErrs() (vault, socket, controld, custom error) {
+	// only what's asked: a change of desktop can leave one that isn't
+	if rows := m.optRows(); slices.Contains(rows, optVault) {
 		vault = checkVault(strings.TrimSpace(m.vaultIn.Value()))
+	} else if slices.Contains(rows, optSocket) {
+		s := strings.TrimSpace(m.socketIn.Value())
+		if socket = checkSocket(s); s == "" {
+			socket = errors.New("a path starting with / or ~/")
+		}
 	}
 	if m.a.DNS == "controld" {
 		controld = checkControlD(strings.TrimSpace(m.controldIn.Value()))
@@ -93,7 +119,7 @@ func (m model) optErrs() (vault, controld, custom error) {
 	if m.a.DNS == "custom" {
 		custom = checkCustomDNS(m.customDNSIn.Value())
 	}
-	return vault, controld, custom
+	return vault, socket, controld, custom
 }
 
 func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -112,11 +138,14 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "enter":
-		ve, ce, de := m.optErrs()
+		ve, se, ce, de := m.optErrs()
 		switch {
 		case ve != nil:
 			m.note = "Vault name: " + ve.Error()
 			return m, m.focusOpt(optVault)
+		case se != nil:
+			m.note = "The agent's socket: " + se.Error()
+			return m, m.focusOpt(optSocket)
 		case ce != nil:
 			m.note = "Resolver id: " + ce.Error()
 			return m, m.focusOpt(optControlDID)
@@ -124,8 +153,11 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.note = "DNS servers: " + de.Error()
 			return m, m.focusOpt(optCustomDNS)
 		}
-		if m.a.PassAgent {
+		switch m.a.SSHAgent {
+		case "proton-pass":
 			m.a.Vault = strings.TrimSpace(m.vaultIn.Value())
+		case "custom":
+			m.a.AgentSocket = strings.TrimSpace(m.socketIn.Value())
 		}
 		if m.a.DNS == "controld" {
 			m.a.ControlDID = strings.TrimSpace(m.controldIn.Value())
@@ -140,6 +172,9 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case optVault:
 		m.vaultIn, cmd = m.vaultIn.Update(k)
 		return m, cmd
+	case optSocket:
+		m.socketIn, cmd = m.socketIn.Update(k)
+		return m, cmd
 	case optControlDID:
 		m.controldIn, cmd = m.controldIn.Update(k)
 		return m, cmd
@@ -147,12 +182,18 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.customDNSIn, cmd = m.customDNSIn.Update(k)
 		return m, cmd
 	}
-	if row == optDNS {
+	if row == optDNS || row == optAgent {
+		by := 0
 		switch k.String() {
 		case "x", "space", "right", "l":
-			m.a.setDNS(m.a.dnsChoice() + 1)
+			by = 1
 		case "left", "h":
-			m.a.setDNS(m.a.dnsChoice() - 1)
+			by = -1
+		}
+		if row == optDNS {
+			m.a.DNS = stepChoice(dnsChoices(), m.a.DNS, by)
+		} else {
+			m.a.SSHAgent = stepChoice(agentChoices(), m.a.SSHAgent, by)
 		}
 		return m, nil
 	}
@@ -164,11 +205,6 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.a.Extras = !m.a.Extras
 	case optOpenSnitch:
 		m.a.OpenSnitch = !m.a.OpenSnitch
-	case optPassAgent:
-		m.a.PassAgent = !m.a.PassAgent
-		if m.a.PassAgent {
-			return m, m.focusOpt(optVault)
-		}
 	case optFingerprint:
 		m.a.Fingerprint = !m.a.Fingerprint
 	case optSecureBoot:
@@ -186,7 +222,7 @@ func (m model) viewOptions(w int) ([]string, string) {
 		}
 		return sDim.Render(g.unchecked) + " "
 	}
-	ve, ce, de := m.optErrs()
+	ve, se, ce, de := m.optErrs()
 	rows := m.optRows()
 	for i, r := range rows {
 		focused := i == m.optFocus
@@ -198,13 +234,20 @@ func (m model) viewOptions(w int) ([]string, string) {
 			head, desc = check(m.a.Extras)+sText.Render("Extras"), "shell tools: atuin, fzf, bat, fastfetch, comma and more"
 		case optOpenSnitch:
 			head, desc = check(m.a.OpenSnitch)+sText.Render("OpenSnitch"), "asks before a program connects to the internet"
-		case optPassAgent:
-			head, desc = check(m.a.PassAgent)+sText.Render("Pass SSH agent"), "Proton Pass hands out your SSH keys after you log in"
+		case optAgent:
+			c := agentChoices()[choiceOf(agentChoices(), m.a.SSHAgent)]
+			head, desc = sText.Render(padRight("SSH agent", 13))+sAccent.Render("< ")+sText.Render(c.label)+sAccent.Render(" >"), c.desc
 		case optVault:
 			indent = 8
 			head, desc = sText.Render(padRight("Vault name", 13))+m.vaultIn.View(), "the Proton Pass vault that holds your SSH keys"
 			if m.vaultIn.Value() != "" {
 				err = ve
+			}
+		case optSocket:
+			indent = 8
+			head, desc = sText.Render(padRight("Socket", 13))+m.socketIn.View(), "the agent's socket, a path starting with / or ~/"
+			if m.socketIn.Value() != "" {
+				err = se
 			}
 		case optDNS:
 			c := dnsChoices()[m.a.dnsChoice()]
@@ -230,7 +273,7 @@ func (m model) viewOptions(w int) ([]string, string) {
 			}
 			head = check(m.a.SecureBoot) + sText.Render("Secure Boot")
 		}
-		if focused && (r == optVault || r == optControlDID || r == optCustomDNS) {
+		if focused && r.isField() {
 			desc = "type " + desc
 		}
 		cursor := spaces(indent)
@@ -241,8 +284,8 @@ func (m model) viewOptions(w int) ([]string, string) {
 		if err != nil {
 			out = append(out, spaces(indent+4)+sRed.Render(g.failed+" "+err.Error()))
 		}
-		// a field stays next to the box it belongs to
-		if i+1 < len(rows) && (rows[i+1] == optVault || rows[i+1] == optControlDID || rows[i+1] == optCustomDNS) {
+		// a field stays next to what it belongs to
+		if i+1 < len(rows) && rows[i+1].isField() {
 			continue
 		}
 		out = append(out, m.gap()...)
@@ -256,10 +299,10 @@ func (m model) viewOptions(w int) ([]string, string) {
 			out = append(out, "    "+sGreen.Render(g.dot)+" "+sText.Render("found a battery: laptop extras, thermald and battery reporting"))
 		}
 	}
-	switch m.optRow() {
-	case optVault, optControlDID, optCustomDNS:
+	switch row := m.optRow(); {
+	case row.isField():
 		return out, hint("type", "to fill it in", "↑↓", "move", "enter", "next step", "esc", "back")
-	case optDNS:
+	case row == optDNS || row == optAgent:
 		return out, hint("←→", "change", "↑↓", "move", "enter", "next step", "esc", "back")
 	}
 	return out, hint("x", "tick", "↑↓", "move", "enter", "next step", "esc", "back")

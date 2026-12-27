@@ -75,6 +75,23 @@ func checkVault(s string) error {
 	return nil
 }
 
+// empty is for every agent but custom, so the field that asks for it takes that as a mistake
+func checkSocket(s string) error {
+	if !rules.allows("sshAgentSocket", s) {
+		return fmt.Errorf("a path starting with / or ~/, such as ~/.ssh/agent.sock")
+	}
+	return nil
+}
+
+func checkSSHAgent(s string) error {
+	if !rules.allows("sshAgent", s) {
+		return fmt.Errorf("one of %s", strings.Join(rules.values["sshAgent"], ", "))
+	}
+	return nil
+}
+
+func agentChoices() []choice { return rules.menus["sshAgent"] }
+
 func checkControlD(s string) error {
 	if !rules.allows("controldResolver", s) {
 		return fmt.Errorf("the resolver id from the Control D dashboard, such as abcd1234")

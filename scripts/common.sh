@@ -118,6 +118,13 @@ read_settings() {
   }
 }
 
+# PASS_SSH_AGENT is from before config 7.2.0; an SSH_AGENT next to it is newer
+old_ssh_agent() {
+  [[ -n ${PASS_SSH_AGENT:-} ]] || return 0
+  validate_bool PASS_SSH_AGENT "$PASS_SSH_AGENT"
+  [[ $PASS_SSH_AGENT != true ]] || SSH_AGENT=${SSH_AGENT:-proton-pass}
+}
+
 # The answers given as variables: defaults for what wasn't asked, and nothing that the rest of
 # them rules out.
 settle_answers() {
@@ -127,20 +134,22 @@ settle_answers() {
   TIMEZONE=${TIMEZONE:-UTC}
   EXTRAS=${EXTRAS:-false}
   OPENSNITCH=${OPENSNITCH:-true}
-  PASS_SSH_AGENT=${PASS_SSH_AGENT:-false}
+  old_ssh_agent
+  SSH_AGENT=${SSH_AGENT:-desktop}
+  SSH_AGENT_SOCKET=${SSH_AGENT_SOCKET:-}
   PASS_SSH_VAULT=${PASS_SSH_VAULT:-Personal}
   CONTROLD_RESOLVER=${CONTROLD_RESOLVER:-}
   ENCRYPTED_DNS=${ENCRYPTED_DNS:-none}
   CUSTOM_DNS=${CUSTOM_DNS:-}
   local b
-  for b in EXTRAS OPENSNITCH PASS_SSH_AGENT FINGERPRINT SECURE_BOOT SERVER; do
+  for b in EXTRAS OPENSNITCH FINGERPRINT SECURE_BOOT SERVER; do
     validate_bool "$b" "${!b}"
   done
   [[ $ENCRYPTED_DNS == custom ]] || CUSTOM_DNS=
   [[ $SERVER == true ]] || SSH_KEYS=
   if [[ $PROFILE == minimal ]]; then
     EXTRAS=false
-    PASS_SSH_AGENT=false
+    SSH_AGENT=desktop
     CONTROLD_RESOLVER=
     [[ $ENCRYPTED_DNS != controld ]] || ENCRYPTED_DNS=none
     # shellcheck disable=SC2034 # install.sh's
@@ -154,6 +163,14 @@ settle_answers() {
   elif [[ $ENCRYPTED_DNS == controld ]]; then
     die "Control D needs your resolver id, in CONTROLD_RESOLVER"
   fi
+  case $SSH_AGENT in
+    desktop | proton-pass | custom) ;;
+    # they're apps on it
+    bitwarden | 1password) [[ $INSTALL_DESKTOP != none ]] || SSH_AGENT=desktop ;;
+    *) die "SSH_AGENT must be desktop, proton-pass, bitwarden, 1password or custom, not '$SSH_AGENT'" ;;
+  esac
+  [[ $SSH_AGENT != custom || -n $SSH_AGENT_SOCKET ]] ||
+    die "SSH_AGENT=custom needs the agent's socket, in SSH_AGENT_SOCKET"
   LAPTOP=false
   if has_battery; then
     LAPTOP=true
@@ -168,7 +185,7 @@ write_settings() {
   S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
     S_SWAP=$SWAP_SIZE S_TZ=$TIMEZONE S_DESKTOP=$INSTALL_DESKTOP S_NVIDIA=$NVIDIA_DRIVER \
     S_KB=$KEYBOARD_LAYOUT S_KBV=$KEYBOARD_VARIANT S_LOCALE=$LOCALE S_LAPTOP=$LAPTOP S_FP=$FINGERPRINT S_EXTRAS=$EXTRAS \
-    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
+    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$SSH_AGENT S_SOCKET=$SSH_AGENT_SOCKET S_VAULT=$PASS_SSH_VAULT S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
     S_SB=$SECURE_BOOT S_SERVER=$SERVER S_SSHKEYS=$SSH_KEYS \
     nix eval --impure --raw --expr '
       let
@@ -189,9 +206,10 @@ write_settings() {
           [ "laptop" (e "S_LAPTOP" == "true") ]
           [ "fingerprint" (e "S_FP" == "true") ]
           [ "useOpenSnitch" (e "S_OPENSNITCH" == "true") ]
-          [ "usePassSshAgent" (e "S_AGENT" == "true") ]
         ]
-        ++ (if e "S_AGENT" == "true" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])
+        ++ (if e "S_AGENT" != "desktop" then [ [ "sshAgent" (e "S_AGENT") ] ] else [ ])
+        ++ (if e "S_AGENT" == "custom" then [ [ "sshAgentSocket" (e "S_SOCKET") ] ] else [ ])
+        ++ (if e "S_AGENT" == "proton-pass" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])
         # only written when set, so the installer also works with a config release from before it
         ++ (if e "S_DNS" != "none" then [ [ "encryptedDns" (e "S_DNS") ] ] else [ ])
         ++ (

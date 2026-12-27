@@ -22,7 +22,7 @@ type contract struct {
 }
 
 // the settings the screens ask for from a menu
-var menuSettings = []string{"desktop", "nvidia", "profile", "encryptedDns"}
+var menuSettings = []string{"desktop", "nvidia", "profile", "sshAgent", "encryptedDns"}
 
 var rules contract
 
