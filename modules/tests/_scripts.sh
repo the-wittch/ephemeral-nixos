@@ -197,13 +197,20 @@ expect "teardown refuses cryptroot on another disk" "$ours; FAKE_CRYPT=/dev/sdb2
 expect "teardown with everything already closed forgets the record" "$ours; teardown; [[ ! -e $state ]]" succeeds
 
 for s in prepare:'before changing anything' partition:'half formatted' install:'formatted and mounted at /mnt'; do
-  expect "an error in ${s%%:*} says '${s#*:}'" \
-    "DISK=/dev/vda; set -E; trap on_error ERR; stage ${s%%:*} >/dev/null; false" fails
-  grep -qF "${s#*:}" "$work/out" || {
-    echo "FAIL: the $s error said: $(cat "$work/out")" >&2
-    failures=$((failures + 1))
-  }
+  for how in false "die 'no root-blank'"; do
+    expect "$how in ${s%%:*} says '${s#*:}'" \
+      "DISK=/dev/vda; trap report_failure EXIT; stage ${s%%:*} >/dev/null; $how" fails
+    grep -qF "${s#*:}" "$work/out" || {
+      echo "FAIL: the $s failure said: $(cat "$work/out")" >&2
+      failures=$((failures + 1))
+    }
+  done
 done
+expect "a finished install doesn't say it stopped" "trap report_failure EXIT; stage install" succeeds
+if grep -q stopped "$work/out"; then
+  echo "FAIL: it said: $(cat "$work/out")" >&2
+  failures=$((failures + 1))
+fi
 
 if ((failures)); then
   echo "$failures failed" >&2

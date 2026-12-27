@@ -905,6 +905,24 @@ func TestInstallClosesWhatTheLastTryLeftOpen(t *testing.T) {
 	}
 }
 
+func TestFailedScreenSaysWhatWentWrongAndWhatChanged(t *testing.T) {
+	m := newTestModel(t)
+	m.step, m.exitCode = stFailed, 1
+	m.lines = []string{
+		"error: unable to download 'https://cache.nixos.org/x.narinfo': timed out",
+		"==> stopped before changing anything on /dev/vda",
+		"  the full output is in /tmp/ephemeral-install.log",
+	}
+	v := m.View()
+	if !strings.Contains(v, "unable to download") || !strings.Contains(v, "didn't change the disk") || strings.Contains(v, "formats the disk again") {
+		t.Errorf("stopped before partitioning:\n%s", v)
+	}
+	m.curStep = 1
+	if v := m.View(); !strings.Contains(v, "formats the disk again") || strings.Contains(v, "didn't change the disk") {
+		t.Errorf("stopped while partitioning:\n%s", v)
+	}
+}
+
 func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
 	m := toInstallType(t, newTestModel(t))
 	m = press(t, m, enter, enter, enter)

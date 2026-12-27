@@ -56,8 +56,15 @@ exec > >(tee -a "$LOG") 2>&1
 info "a copy of this output goes to $LOG"
 
 STAGE_NAME=prepare
-set -E
-trap on_error ERR
+STAGE=""
+cleanup() {
+  # leave STAGE first; a deleted cwd breaks nix
+  if [[ -n $STAGE && -d $STAGE ]]; then
+    cd / || true
+    rm -rf "$STAGE"
+  fi
+}
+trap 'report_failure; cleanup' EXIT
 
 set_nix_config
 
@@ -268,16 +275,6 @@ validate_partlabels "$DISK"
 info "desktop=$INSTALL_DESKTOP profile=$PROFILE nvidia=$NVIDIA_DRIVER keyboard=$KEYBOARD_LAYOUT${KEYBOARD_VARIANT:+($KEYBOARD_VARIANT)} locale=$LOCALE extras=$EXTRAS laptop=$LAPTOP fingerprint=$FINGERPRINT${APPS:+ apps=$APPS}"
 info "opensnitch=$OPENSNITCH pass-ssh-agent=$PASS_SSH_AGENT${CONTROLD_RESOLVER:+ controld=on} dns=$ENCRYPTED_DNS secure-boot=$SECURE_BOOT server=$SERVER"
 
-STAGE=""
-cleanup() {
-  # leave STAGE first; a deleted cwd breaks nix
-  if [[ -n ${STAGE:-} && -d ${STAGE:-} ]]; then
-    cd / || true
-    rm -rf "$STAGE"
-  fi
-}
-trap cleanup EXIT
-
 STAGE=$(mktemp -d /tmp/nixos-flake-stage.XXXXXX)
 info "staging flake at $STAGE"
 
@@ -473,7 +470,6 @@ chmod -R a-w /mnt/persist/etc/nixos-install
 
 cd /
 cleanup
-trap - EXIT
 STAGE=""
 
 install_system() {
@@ -491,11 +487,9 @@ install_system() {
 stage install
 info "installing from /mnt/persist/etc/nixos"
 if ! install_system /mnt/persist/etc/nixos; then
-  echo "error: the install failed" >&2
-  echo "  retry (if /mnt is still mounted):" >&2
+  echo "  retry, keeping what's already downloaded (if /mnt is still mounted):" >&2
   echo "    cd / && sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#${FLAKE_ATTR}" >&2
   echo "  store repair: sudo nix-store --verify --check-contents --repair" >&2
-  echo "  the full output is in $LOG" >&2
   exit 1
 fi
 

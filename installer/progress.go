@@ -289,7 +289,11 @@ func (m model) viewEnd(w int) ([]string, string) {
 		}
 		out = append(out, sDim.Render(fmt.Sprintf("install.sh stopped with status %d", m.exitCode)))
 		if !m.reattached {
-			out = append(out, "", sSub.Render("Your answers are kept. Trying again formats the disk again from the start."))
+			kept := "Your answers are kept. Trying again formats the disk again from the start."
+			if m.curStep == 0 {
+				kept = "This try didn't change the disk. Your answers are kept."
+			}
+			out = append(out, "", sSub.Render(kept))
 		}
 		out = append(out, "")
 		out = append(out, m.stepList(m.curStep)...)

@@ -282,18 +282,21 @@ teardown() {
   rm -f "$STATE"
 }
 
-# ::stage lines tell the screens which step is running, and errors say what state the disk is in
+# ::stage lines tell the screens which step is running
 stage() {
   STAGE_NAME=$1
   echo "::stage $1"
 }
-on_error() {
+
+# For the EXIT trap: after any failure, die's included, says what state the disk is in. The error
+# itself is above it, so these lines don't start with error:, which the screens look for.
+report_failure() {
   local status=$?
+  ((status)) || return 0
   case ${STAGE_NAME:-prepare} in
-    prepare) echo "error: stopped before changing anything on ${DISK:-the disk}" >&2 ;;
-    partition) echo "error: stopped while partitioning ${DISK:-the disk}, so it may be half formatted; trying again starts it over" >&2 ;;
-    *) echo "error: stopped with ${DISK:-the disk} formatted and mounted at /mnt; trying again closes it and starts over" >&2 ;;
-  esac
+    prepare) info "stopped before changing anything on ${DISK:-the disk}" ;;
+    partition) info "stopped while partitioning ${DISK:-the disk}, so it may be half formatted; trying again starts it over" ;;
+    *) info "stopped with ${DISK:-the disk} formatted and mounted at /mnt; trying again closes it and starts over" ;;
+  esac >&2
   echo "  the full output is in ${LOG:-/tmp/ephemeral-install.log}" >&2
-  exit "$status"
 }
