@@ -147,8 +147,7 @@ func checkPassword(s, again string) error {
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }
 
-// The DNS menu, in the order the options screen shows it. Control D goes in useControlD, not in
-// encryptedDns.
+// the DNS menu, in the order the options screen shows it
 func dnsChoices() []choice { return rules.menus["encryptedDns"] }
 
 func checkDNS(s string) error {

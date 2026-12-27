@@ -325,7 +325,7 @@ func TestOptionFieldsTakeTheCursor(t *testing.T) {
 		t.Fatal("ticking the Pass SSH agent should put the cursor in the vault name")
 	}
 	m = press(t, m, ctrlU, typed("Work keys"), down, left, left)
-	if m.optRow() != optDNS || !m.a.ControlD {
+	if m.optRow() != optDNS || m.a.DNS != "controld" {
 		t.Fatal("two left from the network's DNS should be Control D")
 	}
 	m = press(t, m, down)
@@ -511,26 +511,22 @@ func TestDNSChoiceCycles(t *testing.T) {
 	m = press(t, m, enter)
 	wantStep(t, m, stOptions)
 	m = press(t, m, down, down, down)
-	if m.optRow() != optDNS || m.a.DNS != "none" || m.a.ControlD {
+	if m.optRow() != optDNS || m.a.DNS != "none" {
 		t.Fatalf("the DNS row should start on the network's DNS, got row %d, %q", m.optRow(), m.a.DNS)
 	}
-	for _, want := range []string{"cloudflare", "quad9", "adguard"} {
+	for _, want := range []string{"cloudflare", "quad9", "adguard", "controld"} {
 		m = press(t, m, right)
-		if m.a.DNS != want || m.a.ControlD {
-			t.Fatalf("want %s, got %q, Control D %v", want, m.a.DNS, m.a.ControlD)
+		if m.a.DNS != want {
+			t.Fatalf("want %s, got %q", want, m.a.DNS)
 		}
 	}
-	m = press(t, m, right)
-	if !m.a.ControlD || m.a.DNS != "none" {
-		t.Fatalf("after AdGuard comes Control D, got %q, Control D %v", m.a.DNS, m.a.ControlD)
-	}
 	m = press(t, m, space)
-	if m.a.ControlD || m.a.DNS != "custom" {
-		t.Fatalf("after Control D comes Other, got %q, Control D %v", m.a.DNS, m.a.ControlD)
+	if m.a.DNS != "custom" {
+		t.Fatalf("after Control D comes Other, got %q", m.a.DNS)
 	}
 	m = press(t, m, right)
-	if m.a.ControlD || m.a.DNS != "none" {
-		t.Fatalf("after Other it wraps to the network's DNS, got %q, Control D %v", m.a.DNS, m.a.ControlD)
+	if m.a.DNS != "none" {
+		t.Fatalf("after Other it wraps to the network's DNS, got %q", m.a.DNS)
 	}
 	m = press(t, m, right, right, enter)
 	wantStep(t, m, stApps)

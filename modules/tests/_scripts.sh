@@ -215,6 +215,15 @@ if grep -q stopped "$work/out"; then
   failures=$((failures + 1))
 fi
 
+# where DNS goes, from the variables; the id alone picks Control D, as before it was an ENCRYPTED_DNS
+settle='FINGERPRINT=false SECURE_BOOT=false SERVER=false SSH_KEYS=; settle_answers; [[ $ENCRYPTED_DNS/$CONTROLD_RESOLVER =='
+expect "a Control D id alone picks Control D" "PROFILE=full CONTROLD_RESOLVER=abcd; $settle controld/abcd ]]" succeeds
+expect "so does one with ENCRYPTED_DNS=controld" "PROFILE=full CONTROLD_RESOLVER=abcd ENCRYPTED_DNS=controld; $settle controld/abcd ]]" succeeds
+expect "Control D without an id is refused" "PROFILE=full ENCRYPTED_DNS=controld; $settle controld/ ]]" fails
+expect "a Control D id next to another DNS is refused" "PROFILE=full CONTROLD_RESOLVER=abcd ENCRYPTED_DNS=quad9; $settle quad9/abcd ]]" fails
+expect "the small install has no Control D" "PROFILE=minimal CONTROLD_RESOLVER=abcd ENCRYPTED_DNS=controld; $settle none/ ]]" succeeds
+expect "but it has the others" "PROFILE=minimal ENCRYPTED_DNS=quad9; $settle quad9/ ]]" succeeds
+
 if ((failures)); then
   echo "$failures failed" >&2
   exit 1

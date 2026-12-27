@@ -175,11 +175,11 @@ func TestSettingsMatchTheVariables(t *testing.T) {
 			a.DNS, a.CustomDNS = "custom", []string{"194.242.2.2#dns.mullvad.net", "2a07:e340::2#dns.mullvad.net"}
 		},
 		"a provider, with servers left from before": func(a *answers) { a.DNS, a.CustomDNS = "quad9", []string{"1.1.1.1#one"} },
-		"Control D":                     func(a *answers) { a.ControlD, a.ControlDID = true, "abcd1234" },
+		"Control D":                     func(a *answers) { a.DNS, a.ControlDID = "controld", "abcd1234" },
 		"no desktop":                    func(a *answers) { a.Desktop, a.Server, a.SSHKeys = "none", true, []string{"ssh-ed25519 AAAAC3"} },
 		"keys left from before":         func(a *answers) { a.SSHKeys = []string{"ssh-ed25519 AAAAC3"} },
 		"no OpenSnitch":                 func(a *answers) { a.OpenSnitch = false },
-		"small, with everything ticked": func(a *answers) { everything(a); a.Profile, a.ControlD, a.ControlDID = "minimal", true, "abcd1234" },
+		"small, with everything ticked": func(a *answers) { everything(a); a.Profile, a.DNS, a.ControlDID = "minimal", "controld", "abcd1234" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := defaultAnswers()
@@ -244,7 +244,7 @@ func TestReadAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Disk != "/dev/vda" || a.Hostname != "installtest" || len(a.Apps) != 1 || a.ControlD || !a.OpenSnitch {
+	if a.Disk != "/dev/vda" || a.Hostname != "installtest" || len(a.Apps) != 1 || !a.OpenSnitch {
 		t.Errorf("answers: %+v", a)
 	}
 
@@ -255,6 +255,29 @@ func TestReadAnswers(t *testing.T) {
 	os.WriteFile(both, []byte(`{"diskDevice":"/dev/vda","passphrase":"correct horse","password":"pw","controldResolver":"abcd1234","encryptedDns":"quad9"}`), 0o600)
 	if _, err := readAnswers(both); err == nil || !strings.Contains(err.Error(), "Control D") {
 		t.Errorf("Control D and encryptedDns together should be refused, got %v", err)
+	}
+	for name, given := range map[string]string{
+		"the id alone":                   `"controldResolver":"abcd1234"`,
+		"with encryptedDns":              `"controldResolver":"abcd1234","encryptedDns":"controld"`,
+		"an old file's useControlD":      `"controldResolver":"abcd1234","useControlD":true`,
+		"an old file with none and true": `"controldResolver":"abcd1234","useControlD":true,"encryptedDns":"none"`,
+	} {
+		file := filepath.Join(dir, "controld.json")
+		os.WriteFile(file, []byte(`{"diskDevice":"/dev/vda","passphrase":"correct horse","password":"pw",`+given+`}`), 0o600)
+		a, err := readAnswers(file)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		got, err := a.settled().settings.json()
+		if err != nil || !strings.Contains(string(got), `"encryptedDns": "controld"`) || strings.Contains(string(got), "useControlD") {
+			t.Errorf("%s wrote %s %v", name, got, err)
+		}
+	}
+	noID := filepath.Join(dir, "noid.json")
+	os.WriteFile(noID, []byte(`{"diskDevice":"/dev/vda","passphrase":"correct horse","password":"pw","encryptedDns":"controld"}`), 0o600)
+	if _, err := readAnswers(noID); err == nil || !strings.Contains(err.Error(), "controldResolver") {
+		t.Errorf("Control D without an id should be refused, got %v", err)
 	}
 	noServers := filepath.Join(dir, "noservers.json")
 	os.WriteFile(noServers, []byte(`{"diskDevice":"/dev/vda","passphrase":"correct horse","password":"pw","encryptedDns":"custom","customDns":["194.242.2.2"]}`), 0o600)

@@ -2,6 +2,14 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.24.0
+
+### Changed
+
+- New installs get config [v7.0.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md). Control D is written to `settings.json` as `"encryptedDns": "controld"`, where that release has it.
+- For unattended installs, Control D can be picked with `ENCRYPTED_DNS=controld`, or `"encryptedDns": "controld"` in an `--answers` file, next to the resolver id. The id alone still picks it, and a `useControlD` in the file is still accepted and ignored.
+- `install.sh` run by itself has Control D in its DNS menu, and asks for the resolver id only when it's picked.
+
 ## 3.23.0
 
 ### Changed
