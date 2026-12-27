@@ -2,6 +2,12 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.22.1
+
+### Fixed
+
+- A passphrase or password pasted with the end of its line no longer gets a space at the end, which made it a different one from what you copied.
+
 ## 3.22.0
 
 ### Changed

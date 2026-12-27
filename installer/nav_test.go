@@ -1097,3 +1097,26 @@ func TestTypesLatin(t *testing.T) {
 		t.Error("a keymap has Latin letters when some key types an a")
 	}
 }
+
+func TestAPasteLosesItsLineEnd(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, enter, enter, enter, enter, enter, enter)
+	wantStep(t, m, stSecrets)
+	for i, end := range []string{"\n", "\r\n", "\r", ""} {
+		text := "correct horse battery"
+		if i > 1 {
+			text = "hunter2 staple"
+		}
+		m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text + end), Paste: true})
+		if got := m.secretIn[i].Value(); got != text {
+			t.Errorf("%s: pasting %q gives %q", secretLabels[i], text+end, got)
+		}
+		m = press(t, m, enter)
+	}
+	if m.step == stSecrets {
+		t.Fatalf("the pasted ones aren't taken: %s", m.note)
+	}
+	if m.a.Passphrase != "correct horse battery" || m.a.Password != "hunter2 staple" {
+		t.Errorf("it goes on with %q and %q", m.a.Passphrase, m.a.Password)
+	}
+}

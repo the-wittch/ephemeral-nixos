@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -418,6 +419,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.onlineRound++
 		return m, checkOnline(0, m.onlineRound)
 	case tea.KeyMsg:
+		if msg.Paste {
+			// copied with its line end, which a field would turn into a space
+			msg.Runes = []rune(strings.TrimRight(string(msg.Runes), "\r\n"))
+		}
 		return m.key(msg)
 	}
 	return m, nil
