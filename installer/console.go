@@ -31,6 +31,9 @@ func (c *console) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// WriteString is Write: without it io.WriteString would use the file's own.
+func (c *console) WriteString(s string) (int, error) { return c.Write([]byte(s)) }
+
 // consoleColours is the text style the console was last given.
 type consoleColours struct {
 	bold, faint bool

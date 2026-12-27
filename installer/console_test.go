@@ -1,6 +1,12 @@
 package main
 
-import "testing"
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestConsoleColours(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
@@ -19,5 +25,27 @@ func TestConsoleColours(t *testing.T) {
 		if got := new(consoleColours).fix(c.in); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+func TestConsoleChangesAllThatIsWritten(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	c := &console{File: f}
+	const in, want = "\x1b[1;90ma\x1b[22mb\x1b[m", "\x1b[22;1;90ma\x1b[22;90mb\x1b[0m"
+	if n, err := c.Write([]byte(in)); n != len(in) || err != nil {
+		t.Fatal(n, err)
+	}
+	if n, err := io.WriteString(c, in); n != len(in) || err != nil {
+		t.Fatal(n, err)
+	}
+	if n, err := io.Copy(c, strings.NewReader(in)); n != int64(len(in)) || err != nil {
+		t.Fatal(n, err)
+	}
+	if got, _ := os.ReadFile(f.Name()); string(got) != want+want+want {
+		t.Errorf("%q", got)
 	}
 }
