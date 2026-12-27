@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -67,8 +68,9 @@ func (m model) reviewLines() []reviewLine {
 		lines = append(lines, reviewLine{"INSTALL", v, stOptions, false})
 		apps := "none"
 		var names []string
+		chosen := m.appChoices()
 		for _, a := range m.catalog {
-			if m.offered(a) && m.picked[a.ID] {
+			if slices.Contains(chosen, a.ID) {
 				names = append(names, a.Label)
 			}
 		}

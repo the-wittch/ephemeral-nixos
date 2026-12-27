@@ -104,8 +104,8 @@ func TestNoDesktopIsAServer(t *testing.T) {
 		t.Errorf("without a desktop only terminal apps should be offered, got %v", cats)
 	}
 	m = press(t, m, enter)
-	if !slices.Equal(m.a.Apps, []string{"htop"}) {
-		t.Errorf("apps: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"htop"}) {
+		t.Errorf("apps: %v", m.appChoices())
 	}
 
 	m = press(t, m, enter, enter, enter)

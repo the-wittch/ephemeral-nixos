@@ -131,8 +131,8 @@ func TestFullInstallFlow(t *testing.T) {
 	m = press(t, m, tab, space, enter)
 	m = toReviewFromMachine(t, m)
 
-	if len(m.a.Apps) != 1 || m.a.Apps[0] != "zed" {
-		t.Errorf("apps: %v", m.a.Apps)
+	if len(m.appChoices()) != 1 || m.appChoices()[0] != "zed" {
+		t.Errorf("apps: %v", m.appChoices())
 	}
 	if m.a.Disk != "/dev/nvme0n1" || m.a.Desktop != "umbriel" || m.a.Profile != "full" {
 		t.Errorf("answers: %+v", m.a)
@@ -540,16 +540,16 @@ func TestAppDefaultsAndDesktops(t *testing.T) {
 	}
 
 	m = press(t, m, enter)
-	if !slices.Equal(m.a.Apps, []string{"firefox"}) {
-		t.Errorf("untouched, only the default for this desktop should be picked: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"firefox"}) {
+		t.Errorf("untouched, only the default for this desktop should be picked: %v", m.appChoices())
 	}
 
 	m = press(t, m, esc)
 	wantStep(t, m, stApps)
 	// Browsers comes first, and Firefox is its only app
 	m = press(t, m, tab, space, enter)
-	if !slices.Equal(m.a.Apps, []string{"-firefox"}) {
-		t.Errorf("an unticked default should be saved as -firefox: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"-firefox"}) {
+		t.Errorf("an unticked default should be saved as -firefox: %v", m.appChoices())
 	}
 }
 
@@ -590,8 +590,8 @@ func TestAppSearch(t *testing.T) {
 		t.Error("esc should close the search and stay on the apps")
 	}
 	m = press(t, m, enter)
-	if !slices.Contains(m.a.Apps, "nmap") {
-		t.Errorf("the app ticked in the search should be picked: %v", m.a.Apps)
+	if !slices.Contains(m.appChoices(), "nmap") {
+		t.Errorf("the app ticked in the search should be picked: %v", m.appChoices())
 	}
 }
 
@@ -786,6 +786,96 @@ func TestTheDiskListCanBeEmpty(t *testing.T) {
 			wantStep(t, m, stDesktop)
 			if m.a.Disk != "/dev/nvme0n1" {
 				t.Errorf("picked %q once there was a disk", m.a.Disk)
+			}
+		})
+	}
+}
+
+// Whatever way the picks were changed, the review has to show what install.sh gets.
+func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
+	catalog := catalogMsg{apps: []app{
+		{ID: "firefox", Label: "Firefox", Category: "Browsers", Default: true},
+		{ID: "zed", Label: "Zed", Category: "Development"},
+		{ID: "tweaks", Label: "GNOME Tweaks", Category: "Utilities", Desktops: []string{"gnome"}, Default: true},
+		{ID: "htop", Label: "htop", Category: "Terminal", Default: true},
+	}}
+	tick := func(name string) []tea.KeyMsg { return []tea.KeyMsg{typed("/"), typed(name), tab, enter} }
+	edit := func(t *testing.T, m model, s stepID, keys ...tea.KeyMsg) model {
+		m = pickReviewLine(t, m, s)
+		m = press(t, press(t, m, enter), keys...)
+		wantStep(t, m, stReview)
+		return m
+	}
+	// back to the install type with esc, then forward again
+	retype := func(t *testing.T, m model, key tea.KeyMsg) model {
+		for m.step != stType {
+			m = press(t, m, esc)
+		}
+		m = press(t, m, key)
+		for i := 0; m.step != stReview && i < 20; i++ {
+			m = press(t, m, enter)
+		}
+		wantStep(t, m, stReview)
+		return m
+	}
+	for _, c := range []struct {
+		name         string
+		picks        []tea.KeyMsg
+		change       func(*testing.T, model) model
+		review, sent string
+	}{
+		{"untouched", nil, nil, "2: Firefox, htop", "firefox htop"},
+		{"one more", tick("zed"), nil, "3: Firefox, Zed, htop", "firefox zed htop"},
+		{"a default unticked", tick("firefox"), nil, "1: htop", "-firefox htop"},
+		{"unticked from the review, then esc", tick("zed"), func(t *testing.T, m model) model {
+			return edit(t, m, stApps, append(tick("zed"), esc)...)
+		}, "2: Firefox, htop", "firefox htop"},
+		{"unticked from the review, then enter", tick("zed"), func(t *testing.T, m model) model {
+			return edit(t, m, stApps, append(tick("zed"), enter)...)
+		}, "2: Firefox, htop", "firefox htop"},
+		{"another desktop", nil, func(t *testing.T, m model) model {
+			return edit(t, m, stDesktop, down, down, enter)
+		}, "3: Firefox, GNOME Tweaks, htop", "firefox tweaks htop"},
+		{"no desktop", tick("zed"), func(t *testing.T, m model) model {
+			m.a.Desktop = "none"
+			return m
+		}, "1: htop", "htop"},
+		{"the small install", tick("zed"), func(t *testing.T, m model) model {
+			return retype(t, m, down)
+		}, "", ""},
+		{"small, then full again", tick("zed"), func(t *testing.T, m model) model {
+			return retype(t, retype(t, m, down), up)
+		}, "3: Firefox, Zed, htop", "firefox zed htop"},
+		{"the list still loading", nil, func(t *testing.T, m model) model {
+			m.catalog, m.catalogLoading = nil, true
+			return m
+		}, "the defaults, such as Firefox", ""},
+		{"the list loaded on the review", nil, func(t *testing.T, m model) model {
+			m.catalog, m.catalogLoading = nil, true
+			return update(t, m, catalog)
+		}, "2: Firefox, htop", "firefox htop"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			f.write("install.sh", "#!/bin/sh\necho \"$APPS\" >\""+f.dir+"/apps\"\n")
+			m = update(t, m, catalog)
+			m = press(t, toInstallType(t, m), enter, enter)
+			wantStep(t, m, stApps)
+			m = toReviewFromMachine(t, press(t, m, append(c.picks, enter)...))
+			if c.change != nil {
+				m = c.change(t, m)
+			}
+			shown := ""
+			for _, l := range m.reviewLines() {
+				if l.label == "APPS" {
+					shown = l.value
+				}
+			}
+			m = press(t, m, tab, tab)
+			m = waitForEnd(t, press(t, m, typed("nvme0n1"), enter))
+			wantStep(t, m, stDone)
+			if sent := readTrim(filepath.Join(f.dir, "apps")); shown != c.review || sent != c.sent {
+				t.Errorf("the review shows %q, want %q; install.sh got %q, want %q", shown, c.review, sent, c.sent)
 			}
 		})
 	}

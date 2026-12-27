@@ -14,6 +14,7 @@ import (
 )
 
 func (m model) startInstall() (tea.Model, tea.Cmd) {
+	m.a.Apps = m.appChoices()
 	if err := launch(m.cfg, m.run, m.a.reviewed()); err != nil {
 		uiLog.Printf("starting install.sh: %v", err)
 		m.note = "Couldn't start the install: " + err.Error()
