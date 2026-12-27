@@ -7,10 +7,10 @@ This repo is the installer and nothing else. Its `flake.nix`, shown in the [READ
 | `flake.nix`, `flake.lock` | the machine flake, copied to `/persist/etc/nixos` and `/persist/etc/nixos-install` |
 | `hardware-configuration.example.nix` | used until the installer has detected your hardware |
 | `installer/`, `modules/installer.nix` | the installer the ISO starts: a Go program (Bubble Tea) that asks the questions one screen at a time, then runs `install.sh` with the answers |
-| `scripts/tui.sh`, `scripts/bootstrap-tui.sh` | build and start the installer's screens from a clone, for the NixOS ISO and the curl install; without a terminal they fall back to `install.sh`'s prompts |
-| `scripts/bootstrap.sh` | installer without menus, for piping from curl |
+| `scripts/tui.sh`, `scripts/bootstrap-tui.sh` | build and start the installer's screens from a clone, for the NixOS ISO and the curl install; if the screens can't be built they fall back to `install.sh`'s prompts |
+| `scripts/bootstrap.sh` | installer without menus, for piping from curl. The clone and the commit check are the same lines in both bootstrap scripts, and `contract` checks they stay so |
 | `scripts/install.sh` | the part that partitions and installs |
-| `modules/iso.nix` | the Ephemeral Nix ISO: the installer on the minimal NixOS ISO, in Catppuccin colours. Its live system is `flake.modules.nixos.iso` |
+| `modules/iso.nix` | the Ephemeral Nix ISO: the installer on the minimal NixOS ISO, in the config's colours. Its live system is `flake.modules.nixos.iso` |
 | `modules/tests/install.nix`, `tests/install/` | the end-to-end test: boots the ISO's live system offline, installs from its read-only copy of the scripts, then boots the disk it wrote |
 
 On every pull request, CI runs the secret scan, the link check (the config's `check-links`), actionlint and zizmor on the workflows, shellcheck, shfmt (`-i 2 -ci`, as in the config), nixfmt, the Go tests and `govulncheck`, and two checks of its own:

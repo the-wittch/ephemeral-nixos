@@ -16,6 +16,13 @@ let
     lib.concatMap (m: if builtins.isList m then [ (builtins.head m) ] else [ ]) (
       builtins.split regex text
     );
+  # what's between the two # --- lines
+  shared =
+    name:
+    let
+      parts = lib.splitString "\n# ---" (script name);
+    in
+    if lib.length parts == 3 then lib.elemAt parts 1 else null;
 in
 {
   perSystem =
@@ -54,6 +61,10 @@ in
               "bootstrap.sh"
               "bootstrap-tui.sh"
             ]
+        # and each is downloaded on its own, so they carry the same clone and commit check
+        ++ lib.optional (
+          shared "bootstrap.sh" == null || shared "bootstrap.sh" != shared "bootstrap-tui.sh"
+        ) "the part bootstrap.sh and bootstrap-tui.sh share differs"
         # a server's key for unlocking over SSH, which install.sh makes before the boot loader needs it
         ++ map (path: "install.sh doesn't make ${path}, where the config looks for it") (
           builtins.filter (path: !lib.hasInfix "/mnt${path}" installSh) [

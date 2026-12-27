@@ -1,34 +1,32 @@
 #!/usr/bin/env bash
-# needs a tty, so don't pipe it into bash
+# The menus. It needs a tty, so don't pipe it into bash.
 
 set -euo pipefail
 
+# --- the same in bootstrap.sh and bootstrap-tui.sh, since each is downloaded on its own;
+# checks.contract fails when they differ
 die() {
   echo "error: $*" >&2
   exit 1
 }
 info() { echo "==> $*"; }
 
-DEFAULT_REPO_URL="https://github.com/the-wittch/ephemeral-nixos.git"
+SCRIPT_DIR=""
+src=${BASH_SOURCE[0]:-}
+if [[ -n $src && -f $src && $src != /dev/fd/* ]]; then
+  SCRIPT_DIR=$(cd "$(dirname "$src")" && pwd)
+fi
+if [[ -n $SCRIPT_DIR && -f $SCRIPT_DIR/common.sh ]]; then
+  # shellcheck source=common.sh
+  source "$SCRIPT_DIR/common.sh"
+fi
 
-REPO_URL="${REPO_URL:-$DEFAULT_REPO_URL}"
+REPO_URL="${REPO_URL:-https://github.com/the-wittch/ephemeral-nixos.git}"
 BRANCH="${TAG:-${BRANCH:-main}}"
 EXPECTED_REV="${EXPECTED_REV:-}"
 
-_SRC=${BASH_SOURCE[0]:-}
-if [[ -n $_SRC && -f $_SRC && $_SRC != /dev/fd/* && -f $(dirname "$_SRC")/common.sh ]]; then
-  # shellcheck source=common.sh
-  source "$(dirname "$_SRC")/common.sh"
-fi
-
-[[ $EUID -eq 0 ]] || die "need root (sudo bash …/bootstrap-tui.sh)"
-
-if [[ ! -t 0 || ! -t 1 ]]; then
-  die "no terminal: download the script and run it, or use bootstrap.sh instead"
-fi
-
-[[ -d /sys/firmware/efi ]] ||
-  die "UEFI required (enable OVMF/UEFI in the VM/firmware)"
+[[ $EUID -eq 0 ]] || die "need root: run it with sudo, as in the README"
+[[ -d /sys/firmware/efi ]] || die "UEFI required (enable OVMF/UEFI in the VM/firmware)"
 
 export NIX_CONFIG="${NIX_CONFIG-}
 experimental-features = nix-command flakes
@@ -37,60 +35,52 @@ download-attempts = 5
 connect-timeout = 10
 "
 
-FLAKE_ROOT=""
-src=${BASH_SOURCE[0]:-}
-if [[ -n $src && -f $src && $src != /dev/fd/* ]]; then
-  src_dir=$(cd "$(dirname "$src")" && pwd)
-  if [[ -f $src_dir/../flake.nix ]]; then
-    FLAKE_ROOT=$(cd "$src_dir/.." && pwd)
+# sets FLAKE_ROOT to the clone this script is in, or to a new one, and checks its commit
+get_flake() {
+  local got f
+  FLAKE_ROOT=""
+  if [[ -n $SCRIPT_DIR && -f $SCRIPT_DIR/../flake.nix ]]; then
+    FLAKE_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
     info "local flake: $FLAKE_ROOT"
+  else
+    command -v git >/dev/null || die "git not found"
+    FLAKE_ROOT=$(mktemp -d /tmp/nixos-flake.XXXXXX)
+    info "cloning $REPO_URL (ref $BRANCH) → $FLAKE_ROOT"
+    git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$FLAKE_ROOT" ||
+      die "git clone failed (check URL/tag/branch and network)"
   fi
-fi
 
-if [[ -z $FLAKE_ROOT ]]; then
-  command -v git >/dev/null || die "git not found"
+  for f in flake.nix scripts/common.sh scripts/install.sh scripts/tui.sh; do
+    [[ -f $FLAKE_ROOT/$f ]] || die "$f missing in clone"
+  done
+  [[ -x $FLAKE_ROOT/scripts/install.sh && -x $FLAKE_ROOT/scripts/tui.sh ]] ||
+    die "install.sh or tui.sh is not executable"
 
-  FLAKE_ROOT=$(mktemp -d /tmp/nixos-flake.XXXXXX)
-  info "cloning $REPO_URL (ref $BRANCH) → $FLAKE_ROOT"
-  git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$FLAKE_ROOT" ||
-    die "git clone failed (check URL/tag/branch and network)"
-fi
+  # checked here, not by code from the clone being checked
+  if [[ -n $EXPECTED_REV ]]; then
+    [[ $EXPECTED_REV =~ ^[0-9a-fA-F]{40}$ ]] ||
+      die "EXPECTED_REV must be the full 40-character commit hash"
+    got=$(git -C "$FLAKE_ROOT" rev-parse HEAD)
+    [[ $got == "${EXPECTED_REV,,}" ]] ||
+      die "git rev mismatch: got $got, expected $EXPECTED_REV. Refusing to install."
+    info "verified git rev $got"
+  else
+    info "warning: $BRANCH isn't checked against a commit; for that, set TAG and EXPECTED_REV as in the README"
+  fi
+}
+# ---
 
-[[ -f $FLAKE_ROOT/scripts/tui.sh ]] || die "tui.sh missing in clone"
-[[ -f $FLAKE_ROOT/scripts/install.sh ]] || die "install.sh missing in clone"
-[[ -f $FLAKE_ROOT/scripts/common.sh ]] || die "common.sh missing in clone"
-[[ -f $FLAKE_ROOT/flake.nix ]] || die "flake.nix missing in clone"
-[[ -x $FLAKE_ROOT/scripts/tui.sh && -x $FLAKE_ROOT/scripts/install.sh ]] || die "tui.sh or install.sh is not executable"
-
-# checked here, not by code from the clone being checked
-if [[ -n $EXPECTED_REV ]]; then
-  [[ $EXPECTED_REV =~ ^[0-9a-fA-F]{40}$ ]] ||
-    die "EXPECTED_REV must be the full 40-character commit hash"
-  got=$(git -C "$FLAKE_ROOT" rev-parse HEAD)
-  [[ $got == "${EXPECTED_REV,,}" ]] ||
-    die "git rev mismatch: got $got, expected $EXPECTED_REV. Refusing to install."
-  info "verified git rev $got"
-else
-  info "warning: $BRANCH isn't checked against a commit; for that, set TAG and EXPECTED_REV as in the README"
+if [[ ! -t 0 || ! -t 1 ]]; then
+  die "no terminal: download the script and run it, or use bootstrap.sh instead"
 fi
 
 DISK="${DISK:-${1:-}}"
 if [[ -n $DISK ]]; then
-  [[ -b $DISK ]] || die "not a block device: $DISK (omit arg to pick in the TUI)"
+  [[ -b $DISK ]] || die "not a block device: $DISK"
+  info "the menus ask for the disk themselves; $DISK is only for the plain questions, if they can't start"
 fi
-
 export DISK
-export INSTALL_HOSTNAME="${INSTALL_HOSTNAME:-}"
-export INSTALL_USERNAME="${INSTALL_USERNAME:-}"
-export INSTALL_DESKTOP="${INSTALL_DESKTOP:-}"
-export NVIDIA_DRIVER="${NVIDIA_DRIVER:-}"
-export KEYBOARD_LAYOUT="${KEYBOARD_LAYOUT:-}"
-export KEYBOARD_VARIANT="${KEYBOARD_VARIANT:-}"
-export LOCALE="${LOCALE:-}"
-export FINGERPRINT="${FINGERPRINT:-}"
-export EXTRAS="${EXTRAS:-}"
-export SWAP_SIZE="${SWAP_SIZE:-}"
-export TIMEZONE="${TIMEZONE:-}"
-export FLAKE_ATTR="${FLAKE_ATTR:-nixos}"
+
+get_flake
 
 exec "$FLAKE_ROOT/scripts/tui.sh"
