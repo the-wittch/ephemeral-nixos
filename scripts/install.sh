@@ -119,8 +119,7 @@ ask_menu() {
       menu = (builtins.fromJSON (builtins.readFile (builtins.getEnv "S_CONTRACT"))).choices.${builtins.getEnv "S_KEY"};
       line = c: "${c.value}\t${c.label}\t${c.description}\t${c.tag or ""}\n";
     in
-    # Control D is asked for on its own
-    builtins.concatStringsSep "" (map line (builtins.filter (c: !(c.useControlD or false)) menu))
+    builtins.concatStringsSep "" (map line menu)
   ')
   ((${#values[@]})) || die "couldn't read the $key menu from the config release"
   echo
@@ -193,7 +192,7 @@ ask_settings() {
     if [[ $PASS_SSH_AGENT == true && -z ${PASS_SSH_VAULT:-} ]]; then
       read -r -p "Proton Pass vault with your SSH keys [Personal]: " PASS_SSH_VAULT
     fi
-    if [[ -z ${ENCRYPTED_DNS:-} ]]; then
+    if [[ -z ${ENCRYPTED_DNS:-} && -z ${CONTROLD_RESOLVER:-} ]]; then
       info "DNS:"
       ask_menu encryptedDns "Choice"
       ENCRYPTED_DNS=$REPLY
@@ -201,8 +200,8 @@ ask_settings() {
     if [[ ${ENCRYPTED_DNS:-} == custom && -z ${CUSTOM_DNS:-} ]]; then
       read -r -p "Servers as address#name, separated by spaces: " CUSTOM_DNS
     fi
-    if [[ -z ${CONTROLD_RESOLVER+x} && ${ENCRYPTED_DNS:-none} == none ]]; then
-      read -r -p "Control D resolver id (empty for none): " CONTROLD_RESOLVER
+    if [[ ${ENCRYPTED_DNS:-} == controld && -z ${CONTROLD_RESOLVER:-} ]]; then
+      read -r -p "Control D resolver id: " CONTROLD_RESOLVER
     fi
   fi
   if [[ -z ${FINGERPRINT:-} ]]; then

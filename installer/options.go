@@ -31,7 +31,7 @@ func (m model) optRows() []optRow {
 		rows = append(rows, optVault)
 	}
 	rows = append(rows, optDNS)
-	if m.a.ControlD {
+	if m.a.DNS == "controld" {
 		rows = append(rows, optControlDID)
 	}
 	if m.a.DNS == "custom" {
@@ -46,7 +46,7 @@ func (m model) optRows() []optRow {
 // which of dnsChoices the answers are on
 func (a answers) dnsChoice() int {
 	for i, c := range dnsChoices() {
-		if c.value == "controld" && a.ControlD || c.value == a.DNS && !a.ControlD {
+		if c.value == a.DNS {
 			return i
 		}
 	}
@@ -55,12 +55,7 @@ func (a answers) dnsChoice() int {
 
 func (a *answers) setDNS(i int) {
 	n := len(dnsChoices())
-	key := dnsChoices()[((i%n)+n)%n].value
-	a.ControlD = key == "controld"
-	a.DNS = key
-	if a.ControlD {
-		a.DNS = "none"
-	}
+	a.DNS = dnsChoices()[((i%n)+n)%n].value
 }
 
 func (m model) optRow() optRow {
@@ -92,7 +87,7 @@ func (m model) optErrs() (vault, controld, custom error) {
 	if m.a.PassAgent {
 		vault = checkVault(strings.TrimSpace(m.vaultIn.Value()))
 	}
-	if m.a.ControlD {
+	if m.a.DNS == "controld" {
 		controld = checkControlD(strings.TrimSpace(m.controldIn.Value()))
 	}
 	if m.a.DNS == "custom" {
@@ -132,7 +127,7 @@ func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.a.PassAgent {
 			m.a.Vault = strings.TrimSpace(m.vaultIn.Value())
 		}
-		if m.a.ControlD {
+		if m.a.DNS == "controld" {
 			m.a.ControlDID = strings.TrimSpace(m.controldIn.Value())
 		}
 		if m.a.DNS == "custom" {

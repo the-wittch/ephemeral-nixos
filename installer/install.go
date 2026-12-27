@@ -69,7 +69,6 @@ type settings struct {
 	Laptop      bool     `json:"laptop"`
 	Fingerprint bool     `json:"fingerprint"`
 	OpenSnitch  bool     `json:"useOpenSnitch"`
-	ControlD    bool     `json:"useControlD"`
 	PassAgent   bool     `json:"usePassSshAgent"`
 	Vault       string   `json:"passSshVault,omitempty"`
 	DNS         string   `json:"encryptedDns,omitempty"`
@@ -119,9 +118,10 @@ func readAnswers(path string) (answers, error) {
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("%s: %w", path, err)
 	}
-	// laptop and useControlD may be there, as in a settings.json, but they follow from the machine
-	// and from controldResolver
-	a.ControlD = a.ControlDID != ""
+	// the id alone is enough to pick Control D
+	if a.ControlDID != "" && a.DNS == "none" {
+		a.DNS = "controld"
+	}
 	return a, a.check()
 }
 
@@ -138,6 +138,8 @@ func checkAnswerKeys(fields map[string]json.RawMessage) error {
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		switch {
 		case taken[key]:
+		// from before config 7.0.0; controldResolver has always been what turned Control D on
+		case key == "useControlD":
 		case rules.settings[key]:
 			errs = append(errs, fmt.Errorf("%s isn't set by the installer; put it in settings.json after the install", key))
 		default:
@@ -181,15 +183,14 @@ func (a answers) check() error {
 	if a.PassAgent {
 		add("passSshVault", checkVault(a.Vault))
 	}
-	if a.ControlD {
-		add("controldResolver", checkControlD(a.ControlDID))
-	}
 	add("encryptedDns", checkDNS(a.DNS))
+	if a.DNS == "controld" {
+		add("controldResolver", checkControlD(a.ControlDID))
+	} else if a.ControlDID != "" {
+		add("encryptedDns", errors.New("can't be on together with Control D"))
+	}
 	if a.DNS == "custom" {
 		add("customDns", checkCustomDNS(strings.Join(a.CustomDNS, " ")))
-	}
-	if a.ControlD && a.DNS != "none" {
-		add("encryptedDns", errors.New("can't be on together with Control D"))
 	}
 	if a.Desktop == "none" && !a.Server {
 		add("server", errors.New(`has to be true with "desktop": "none", since SSH is the only way in`))
@@ -234,14 +235,16 @@ func (a answers) settled() answers {
 	a.Laptop = hasBattery()
 	a.Extras = a.Extras && full
 	a.PassAgent = a.PassAgent && full
-	a.ControlD = a.ControlD && full
 	if !full {
 		a.Apps = nil
+		if a.DNS == "controld" {
+			a.DNS = "none"
+		}
 	}
 	if !a.PassAgent {
 		a.Vault = ""
 	}
-	if !a.ControlD {
+	if a.DNS != "controld" {
 		a.ControlDID = ""
 	}
 	if a.DNS != "custom" {

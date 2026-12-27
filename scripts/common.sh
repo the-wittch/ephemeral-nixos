@@ -142,11 +142,17 @@ settle_answers() {
     EXTRAS=false
     PASS_SSH_AGENT=false
     CONTROLD_RESOLVER=
+    [[ $ENCRYPTED_DNS != controld ]] || ENCRYPTED_DNS=none
     # shellcheck disable=SC2034 # install.sh's
     APPS=
   fi
-  if [[ -n $CONTROLD_RESOLVER && $ENCRYPTED_DNS != none ]]; then
-    die "pick one of Control D and ENCRYPTED_DNS=$ENCRYPTED_DNS; DNS can only go to one of them"
+  if [[ -n $CONTROLD_RESOLVER ]]; then
+    # the id alone is enough to pick Control D
+    [[ $ENCRYPTED_DNS != none ]] || ENCRYPTED_DNS=controld
+    [[ $ENCRYPTED_DNS == controld ]] ||
+      die "pick one of Control D and ENCRYPTED_DNS=$ENCRYPTED_DNS; DNS can only go to one of them"
+  elif [[ $ENCRYPTED_DNS == controld ]]; then
+    die "Control D needs your resolver id, in CONTROLD_RESOLVER"
   fi
   LAPTOP=false
   if has_battery; then
@@ -162,7 +168,7 @@ write_settings() {
   S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
     S_SWAP=$SWAP_SIZE S_TZ=$TIMEZONE S_DESKTOP=$INSTALL_DESKTOP S_NVIDIA=$NVIDIA_DRIVER \
     S_KB=$KEYBOARD_LAYOUT S_KBV=$KEYBOARD_VARIANT S_LOCALE=$LOCALE S_LAPTOP=$LAPTOP S_FP=$FINGERPRINT S_EXTRAS=$EXTRAS \
-    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_CONTROLD=$CONTROLD_RESOLVER S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
+    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
     S_SB=$SECURE_BOOT S_SERVER=$SERVER S_SSHKEYS=$SSH_KEYS \
     nix eval --impure --raw --expr '
       let
@@ -183,7 +189,6 @@ write_settings() {
           [ "laptop" (e "S_LAPTOP" == "true") ]
           [ "fingerprint" (e "S_FP" == "true") ]
           [ "useOpenSnitch" (e "S_OPENSNITCH" == "true") ]
-          [ "useControlD" (e "S_CONTROLD" != "") ]
           [ "usePassSshAgent" (e "S_AGENT" == "true") ]
         ]
         ++ (if e "S_AGENT" == "true" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])

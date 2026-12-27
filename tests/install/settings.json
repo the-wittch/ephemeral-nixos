@@ -15,7 +15,6 @@
   "fingerprint": false,
   "secureBoot": true,
   "useOpenSnitch": true,
-  "useControlD": false,
   "usePassSshAgent": false,
   "server": true,
   "sshKeys": [
