@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,12 +17,7 @@ type reviewLine struct {
 }
 
 func (m model) reviewLines() []reviewLine {
-	var d disk
-	for _, x := range m.disks {
-		if x.Path == m.a.Disk {
-			d = x
-		}
-	}
+	d := m.target
 	diskVal := strings.TrimSpace(m.a.Disk + "  " + d.Model + "  " + humanSize(d.Size))
 	// the serial tells apart two disks of the same model and size, right where the name is typed
 	if d.Serial != "" {
@@ -136,14 +132,10 @@ func (m model) keyReview(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.note = "Type " + filepath.Base(m.a.Disk) + " exactly to erase it."
 			return m, nil
 		}
-		if !m.cfg.dryRun {
-			id, err := diskIdentity(m.cfg.scriptsDir, m.a.Disk)
-			if err != nil || id != m.a.DiskID {
-				m.editing = true
-				cmd := m.goTo(stDisk)
-				m.note = m.a.Disk + " isn't the disk you chose any more. Nothing was changed; choose again."
-				return m, cmd
-			}
+		if now, err := m.observe(m.a.Disk); err != nil {
+			return m.chooseAgain(err.Error())
+		} else if !reflect.DeepEqual(now, m.target) {
+			return m.chooseAgain(m.a.Disk + " isn't the disk shown here any more. Nothing was changed; choose again.")
 		}
 		return m.startInstall()
 	}

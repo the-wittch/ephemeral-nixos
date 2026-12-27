@@ -12,7 +12,7 @@
 
 - An x86_64 PC that boots in UEFI mode. The installer stops on legacy BIOS boots.
 - Secure Boot turned off in the firmware settings while installing. It can be [turned on](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#secure-boot) during the install, with the firmware in Setup Mode, or afterwards.
-- One whole disk for the system. It's erased; there's no dual boot.
+- One whole disk for the system. It's erased; there's no dual boot. Leave the disks plugged in where they are during the install: some, mostly USB adapters, report no serial number, and then two of the same model in the same port look the same.
 - Enough RAM to build the system. The install test runs with 6 GB; less hasn't been tried.
 
 ## What's tested

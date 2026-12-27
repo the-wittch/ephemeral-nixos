@@ -595,46 +595,164 @@ func TestAppSearch(t *testing.T) {
 	}
 }
 
-// the review shows the disk as it was picked, so another one under its name since then stops there
-func TestAnotherDiskUnderTheNameIsRefused(t *testing.T) {
-	m := newTestModel(t)
-	dir := t.TempDir()
-	identity := func(serial string) {
-		body := "disk_identity() { echo '" + serial + "'; }\n"
-		if err := os.WriteFile(filepath.Join(dir, "common.sh"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	identity("first")
-	m.cfg.dryRun, m.cfg.scriptsDir = false, dir
-	m = press(t, m, enter)
-	wantStep(t, m, stDisk)
-	m = press(t, m, enter)
-	wantStep(t, m, stDesktop)
-	if m.a.DiskID != "first" {
-		t.Fatalf("the identity should be taken when the disk is picked, got %q", m.a.DiskID)
-	}
-	m.cfg.dryRun = true
-	m = press(t, m, enter, enter, enter, enter, enter, down, enter)
-	m = toReviewFromMachine(t, m)
-	m.cfg.dryRun = false
+// A model that isn't a dry run, on a fake common.sh that reads each disk's identity from a file and
+// a fake install.sh that only records that it was started.
+type fakeDisks struct {
+	t   *testing.T
+	dir string
+}
 
-	identity("second")
+func newDiskModel(t *testing.T) (model, fakeDisks) {
+	t.Helper()
+	m := newTestModel(t)
+	f := fakeDisks{t, t.TempDir()}
+	f.write("common.sh", "disk_identity() { cat \"$SCRIPT_DIR/id-${1##*/}\"; }\n")
+	f.write("install.sh", "#!/bin/sh\n[ \"$1\" = --teardown ] || echo \"$DISK_ID\" >>\""+f.dir+"/launches\"\n")
+	// hashPassword's
+	f.write("mkpasswd", "#!/bin/sh\necho '$y$hash'\n")
+	t.Setenv("PATH", f.dir+":"+os.Getenv("PATH"))
+	f.identity("first")
+	m.cfg.dryRun, m.cfg.scriptsDir = false, f.dir
+	m.run = newRunDir(true)
+	return m, f
+}
+
+func (f fakeDisks) write(name, body string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(body), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fakeDisks) identity(id string) { f.write("id-nvme0n1", id+"\n") }
+
+func (f fakeDisks) list(json string) {
+	f.t.Helper()
+	if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(json), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fakeDisks) launches() string { return readTrim(filepath.Join(f.dir, "launches")) }
+
+func toReview(t *testing.T, m model) model {
+	t.Helper()
+	m = toInstallType(t, m)
+	return toReviewFromMachine(t, press(t, m, down, enter))
+}
+
+// what can happen to the disk between picking it and typing its name; none of it may start install.sh
+func TestOnlyTheDiskThatWasPickedIsInstalledOn(t *testing.T) {
+	gone := strings.NewReplacer("nvme0n1", "nvme1n1").Replace(lsblkSample)
+	for name, change := range map[string]func(fakeDisks){
+		"another disk under the name": func(f fakeDisks) { f.identity("second") },
+		"removed":                     func(f fakeDisks) { f.list(gone); os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+		"unreadable":                  func(f fakeDisks) { os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+		"mounted since": func(f fakeDisks) {
+			f.list(strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1))
+		},
+		"other partitions than were shown": func(f fakeDisks) { f.list(strings.Replace(lsblkSample, `"label":"Windows"`, `"label":"Photos"`, 1)) },
+		"the list fails":                   func(f fakeDisks) { f.list("lsblk: failed") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			m = toReview(t, m)
+			change(f)
+			m = press(t, m, typed("nvme0n1"), enter)
+			wantStep(t, m, stDisk)
+			if m.note == "" {
+				t.Error("no word on why the disk has to be picked again")
+			}
+			// going back without picking doesn't bring the old confirmation back
+			m = press(t, m, esc)
+			wantStep(t, m, stReview)
+			m = press(t, m, enter)
+			wantStep(t, m, stReview)
+			if name == "other partitions than were shown" {
+				if v := m.reviewLines()[1].value; !strings.Contains(v, "Photos") {
+					t.Errorf("the review still shows %q", v)
+				}
+			} else {
+				m = press(t, m, typed("nvme0n1"), enter)
+				wantStep(t, m, stDisk)
+			}
+			if got := f.launches(); got != "" {
+				t.Errorf("install.sh was started for %q", got)
+			}
+		})
+	}
+}
+
+func TestTheUnchangedDiskIsInstalledOn(t *testing.T) {
+	m, f := newDiskModel(t)
+	m = waitForEnd(t, press(t, toReview(t, m), typed("nvme0n1"), enter))
+	wantStep(t, m, stDone)
+	if got := f.launches(); got != "first" {
+		t.Errorf("install.sh was started with identity %q", got)
+	}
+}
+
+func TestPickingTheNewDiskNeedsItsNameTypedAgain(t *testing.T) {
+	m, f := newDiskModel(t)
+	m = toReview(t, m)
+	f.identity("second")
 	m = press(t, m, typed("nvme0n1"), enter)
 	wantStep(t, m, stDisk)
-	if !strings.Contains(m.note, "isn't the disk you chose") {
-		t.Errorf("note: %q", m.note)
+	m = press(t, m, enter)
+	wantStep(t, m, stReview)
+	m = press(t, m, enter)
+	wantStep(t, m, stReview)
+	if m.confirmIn.Value() != "" || f.launches() != "" {
+		t.Fatalf("picking a disk started the install: %q", f.launches())
 	}
+	m = waitForEnd(t, press(t, m, typed("nvme0n1"), enter))
+	wantStep(t, m, stDone)
+	if got := f.launches(); got != "second" {
+		t.Errorf("install.sh was started with identity %q", got)
+	}
+}
 
-	// the list on the disk step can be out of date too
-	other := strings.ReplaceAll(lsblkSample, "S6Z1NX0W123456", "S6Z1NX0W999999")
-	if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(other), 0o600); err != nil {
-		t.Fatal(err)
+// the list can be out of date too, and two disks of one model without a serial look the same on it
+func TestTheDiskPickedIsTheOneOnTheList(t *testing.T) {
+	for name, change := range map[string]func(fakeDisks){
+		"another serial":            func(f fakeDisks) { f.list(strings.ReplaceAll(lsblkSample, "S6Z1NX0W123456", "S6Z1NX0W999999")) },
+		"the same model, no serial": func(f fakeDisks) { f.identity("second") },
+		"mounted since": func(f fakeDisks) {
+			f.list(strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1))
+		},
+		"unreadable": func(f fakeDisks) { os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			m = press(t, m, enter)
+			wantStep(t, m, stDisk)
+			change(f)
+			m = press(t, m, enter)
+			wantStep(t, m, stDisk)
+			if m.a.Disk != "" || m.note == "" {
+				t.Errorf("picked %q, note %q", m.a.Disk, m.note)
+			}
+		})
 	}
+}
+
+func TestTryingAgainChecksTheDiskFirst(t *testing.T) {
+	m, f := newDiskModel(t)
+	f.write("install.sh", "#!/bin/sh\n[ \"$1\" = --teardown ] || { echo \"$DISK_ID\" >>\""+f.dir+"/launches\"; exit 1; }\n")
+	m = waitForEnd(t, press(t, toReview(t, m), typed("nvme0n1"), enter))
+	wantStep(t, m, stFailed)
+	// the failed try left the disk with other partitions, which is no reason to refuse it
+	f.list(strings.Replace(lsblkSample, `"label":"Windows"`, `"label":"nixos"`, 1))
+	m = waitForEnd(t, press(t, m, enter))
+	wantStep(t, m, stFailed)
+	if got := f.launches(); got != "first\nfirst" {
+		t.Fatalf("launches: %q", got)
+	}
+	f.identity("second")
 	m = press(t, m, enter)
 	wantStep(t, m, stDisk)
-	if !strings.Contains(m.note, "is another disk now") {
-		t.Errorf("note: %q", m.note)
+	if got := f.launches(); got != "first\nfirst" || m.note == "" {
+		t.Errorf("trying again on another disk: launches %q, note %q", got, m.note)
 	}
 }
 

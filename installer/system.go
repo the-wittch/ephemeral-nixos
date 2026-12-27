@@ -30,6 +30,8 @@ type disk struct {
 	// "LVM", "ZFS", "RAID" or empty
 	Member     string
 	Partitions []partition
+	// common.sh's disk_identity, when it was listed
+	ID string
 }
 
 type lsblkDev struct {

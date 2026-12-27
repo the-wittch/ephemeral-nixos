@@ -271,8 +271,7 @@ func TestTheReviewNamesTheDiskBySerialAndSaysWhatsOnIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTestModel(t)
-	m.disks = disks
-	m.a.Disk = "/dev/nvme0n1"
+	m.target, m.a.Disk = disks[0], disks[0].Path
 	lines := m.reviewLines()
 	if lines[0].label != "DISK" || !strings.Contains(lines[0].value, "serial S6Z1NX0W123456") || !lines[0].danger {
 		t.Fatalf("DISK line %+v", lines[0])
@@ -282,7 +281,7 @@ func TestTheReviewNamesTheDiskBySerialAndSaysWhatsOnIt(t *testing.T) {
 		t.Fatalf("ON IT line %+v", lines[1])
 	}
 	// a disk without a serial doesn't get an empty one, and one with nothing on it says so
-	m.disks = []disk{{Path: "/dev/vda", Model: "QEMU disk", Size: 32 << 30}}
+	m.target = disk{Path: "/dev/vda", Model: "QEMU disk", Size: 32 << 30}
 	m.a.Disk = "/dev/vda"
 	lines = m.reviewLines()
 	if strings.Contains(lines[0].value, "serial") || lines[1].value != "no partitions" {

@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -53,42 +55,68 @@ func (m model) keyDisk(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if cur < 0 || cur >= len(m.disks) {
 			return m, nil
 		}
-		// what's under this name now has to be what the list shows
-		shown := m.disks[cur]
-		id, err := m.identify(shown)
+		now, err := m.observe(m.disks[cur].Path)
+		if err == nil && !reflect.DeepEqual(now, m.disks[cur]) {
+			err = errors.New(now.Path + " isn't what this list showed any more, so choose again.")
+		}
 		if err != nil {
-			m.disks, m.diskErr = listDisks()
-			m.placeDiskCursor()
+			m.scanDisks()
 			m.note = err.Error()
 			return m, nil
 		}
-		m.a.Disk, m.a.DiskID = shown.Path, id
+		m.target, m.a.Disk, m.a.DiskID = now, now.Path, now.ID
 		return m, m.next()
 	}
 	m.listCursor[stDisk] = cur
 	return m, nil
 }
 
-// The identity install.sh compares with right before erasing, taken when the disk is picked, so
-// the disk confirmed on the review is the one on this list, whatever is plugged in or out after.
-func (m model) identify(shown disk) (string, error) {
-	if m.cfg.dryRun {
-		return "", nil
+// Lists the disks, each with the identity it had when it was listed.
+func (m *model) scanDisks() {
+	m.disks, m.diskErr = listDisks()
+	for i, d := range m.disks {
+		if m.cfg.dryRun || !m.diskUsable(d) {
+			continue
+		}
+		id, err := diskIdentity(m.cfg.scriptsDir, d.Path)
+		if err != nil {
+			uiLog.Printf("reading the identity of %s: %v", d.Path, err)
+		}
+		m.disks[i].ID = id
 	}
-	id, err := diskIdentity(m.cfg.scriptsDir, shown.Path)
+	m.placeDiskCursor()
+}
+
+// The disk under a name now: what's on it, whether it can be used, and the identity that
+// install.sh compares with right before erasing. What's picked on the list and what's confirmed on
+// the review have to equal what this finds, so the disk erased is the one that was on the screen.
+func (m model) observe(path string) (disk, error) {
+	disks, err := listDisks()
 	if err != nil {
-		return "", errors.New("Couldn't read " + shown.Path + ": " + err.Error())
+		return disk{}, errors.New("Couldn't list the disks: " + err.Error())
 	}
-	now, err := listDisks()
-	if err != nil {
-		return "", errors.New("Couldn't list the disks: " + err.Error())
+	i := slices.IndexFunc(disks, func(d disk) bool { return d.Path == path })
+	if i < 0 {
+		return disk{}, errors.New(path + " isn't there any more, so choose again.")
 	}
-	for _, d := range now {
-		if d.Path == shown.Path && d.Serial == shown.Serial && d.Model == shown.Model && d.Size == shown.Size {
-			return id, nil
+	d := disks[i]
+	if !m.diskUsable(d) {
+		return disk{}, errors.New(path + " can't be used any more; the list says why.")
+	}
+	if !m.cfg.dryRun {
+		if d.ID, err = diskIdentity(m.cfg.scriptsDir, path); err != nil || d.ID == "" {
+			return disk{}, errors.New("Couldn't read " + path + ", so choose again.")
 		}
 	}
-	return "", errors.New(shown.Path + " is another disk now, so choose again.")
+	return d, nil
+}
+
+// Back to the list when the disk isn't the one that was picked; the name has to be typed again.
+func (m model) chooseAgain(why string) (tea.Model, tea.Cmd) {
+	m.editing = true
+	cmd := m.goTo(stDisk)
+	m.note = why
+	return m, cmd
 }
 
 func (m model) viewDisk(w int) ([]string, string) {

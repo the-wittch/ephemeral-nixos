@@ -60,15 +60,17 @@ type model struct {
 	memGiB      int
 	disks       []disk
 	diskErr     error
-	gpu         string
-	hasGPU      bool
-	laptop      bool
-	reader      string
-	hasReader   bool
-	setupMode   bool
-	configVer   string
-	logo        [][]cell
-	spinFrame   int
+	// the disk that was picked, as the review shows it
+	target    disk
+	gpu       string
+	hasGPU    bool
+	laptop    bool
+	reader    string
+	hasReader bool
+	setupMode bool
+	configVer string
+	logo      [][]cell
+	spinFrame int
 	// spinFrame when the current screen appeared, for effects that play once
 	stepShown int
 	// set by View when there's room for the frame
@@ -317,8 +319,7 @@ func (m *model) back() tea.Cmd {
 func (m *model) enter() tea.Cmd {
 	switch m.step {
 	case stDisk:
-		m.disks, m.diskErr = listDisks()
-		m.placeDiskCursor()
+		m.scanDisks()
 	case stRegion:
 		m.regionFocus = 0
 		m.regionErr = ""
@@ -349,6 +350,10 @@ func (m *model) enter() tea.Cmd {
 		m.secretFocus = 0
 		return m.focusSecret()
 	case stReview:
+		// a failed try leaves other partitions on the same disk
+		if now, err := m.observe(m.target.Path); err == nil && now.ID == m.target.ID {
+			m.target = now
+		}
 		m.reviewFocus = 1
 		m.confirmIn.SetValue("")
 		return m.confirmIn.Focus()

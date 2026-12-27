@@ -80,7 +80,9 @@ fi
 
 validate_disk "$DISK"
 # the screens pass what they saw when the name was typed in; otherwise it's what's there now
-DISK_ID=${DISK_ID:-$(disk_identity "$DISK")}
+if [[ -z ${DISK_ID:-} ]]; then
+  DISK_ID=$(disk_identity "$DISK") || die "can't tell $DISK from another disk plugged in later"
+fi
 check_disk_identity "$DISK" "$DISK_ID"
 
 # Asks for one of a setting's values, from the menu the pinned config release has for it, by
@@ -375,7 +377,7 @@ if [[ ${CONFIRM:-} != YES ]]; then
   read -r -p "Type $(basename "$DISK") to erase it and install: " confirm
   [[ $confirm == "$(basename "$DISK")" ]] || die "aborted; nothing was changed"
 fi
-check_disk_identity "$DISK" "$DISK_ID"
+check_before_erase "$DISK" "$DISK_ID"
 
 stage partition
 info "partitioning (LUKS passphrase next)"

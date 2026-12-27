@@ -140,6 +140,16 @@ func (m model) keyEnd(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.quitTo = "shell"
 			return m, tea.Quit
 		case "Try again":
+			// install.sh would refuse another disk too, but only with this screen again
+			if !m.cfg.dryRun {
+				if id, err := diskIdentity(m.cfg.scriptsDir, m.a.Disk); err != nil || id != m.a.DiskID {
+					if err := teardown(m.cfg); err != nil {
+						m.note = "Couldn't close what the last try left open: " + err.Error()
+						return m, nil
+					}
+					return m.chooseAgain(m.a.Disk + " isn't the disk the last try was on. Choose again.")
+				}
+			}
 			return m.startInstall()
 		case "Change an answer":
 			if err := teardown(m.cfg); err != nil {

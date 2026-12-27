@@ -100,7 +100,8 @@ $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed
     die "$d is in use (mounted, swap, or an open LUKS, LVM or RAID device), so it may be the disk you booted from. If it's the right disk, close what's open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>. Or set ALLOW_DISK_IN_USE=1"
   fi
   local group
-  if group=$(storage_member "$d") && ! allowed ALLOW_STORAGE_MEMBER; then
+  group=$(storage_member "$d") || (($? == 1)) || die "lsblk can't read $d"
+  if [[ -n $group ]] && ! allowed ALLOW_STORAGE_MEMBER; then
     die "$d is part of $group. Erasing it removes all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
   fi
 }
@@ -111,10 +112,11 @@ allowed() {
 }
 
 # These read lsblk into a variable before grep: piped into grep -q, lsblk can be cut off when
-# grep stops at the first match, and under pipefail a match then reads as none.
+# grep stops at the first match, and under pipefail a match then reads as none. A disk that can't
+# be read is refused, since what's on it isn't known.
 holds_installer_image() {
   local fstypes
-  fstypes=$(lsblk -nro FSTYPE -- "$1" 2>/dev/null) || return 1
+  fstypes=$(lsblk -nro FSTYPE -- "$1") || die "lsblk can't read $1"
   grep -qx iso9660 <<<"$fstypes"
 }
 
@@ -122,7 +124,8 @@ holds_installer_image() {
 # group or pool on other disks
 storage_member() {
   local fstypes
-  fstypes=$(lsblk -nro FSTYPE -- "$1" 2>/dev/null) || return 1
+  # called in a subshell, so its caller has to stop
+  fstypes=$(lsblk -nro FSTYPE -- "$1") || return 2
   if grep -qx LVM2_member <<<"$fstypes"; then
     echo "an LVM volume group"
   elif grep -qx zfs_member <<<"$fstypes"; then
@@ -136,25 +139,41 @@ storage_member() {
 
 disk_in_use() {
   local mounts types
-  mounts=$(lsblk -nro MOUNTPOINTS "$1" 2>/dev/null) || true
+  mounts=$(lsblk -nro MOUNTPOINTS "$1") || die "lsblk can't read $1"
   grep -q . <<<"$mounts" && return 0
-  types=$(lsblk -nro TYPE "$1" 2>/dev/null) || true
+  types=$(lsblk -nro TYPE "$1") || die "lsblk can't read $1"
   grep -qE '^(crypt|lvm|raid)' <<<"$types"
 }
 
 # A name like /dev/sdb goes to whichever disk shows up second, so a disk plugged in or out
 # between choosing and erasing can change what it points at. These don't change; the physical
-# path tells apart two of the same model that report no serial. The screens run this to show
-# the disk, and install.sh runs it again right before erasing and compares the two as text.
+# path tells apart two of the same model that report no serial, unless one is plugged in where the
+# other was. The screens run this to show the disk, and install.sh runs it again right before
+# erasing and compares the two as text. It fails when there's too little to tell a disk by.
 disk_identity() {
-  printf '%s ID_PATH="%s"\n' "$(lsblk -dbP -o SERIAL,WWN,SIZE,MODEL -- "$1")" \
-    "$(udevadm info --query=property --property=ID_PATH --value --name="$1" 2>/dev/null || true)"
+  local seen path
+  seen=$(lsblk -dbP -o SERIAL,WWN,SIZE,MODEL -- "$1") || return 1
+  path=$(udevadm info --query=property --property=ID_PATH --value --name="$1" 2>/dev/null) ||
+    [[ $seen != 'SERIAL="" WWN="" '* ]] || return 1
+  [[ -n $seen ]] || return 1
+  printf '%s ID_PATH="%s"\n' "$seen" "$path"
 }
 
 # <disk> <identity>: stops when the disk isn't the one that had that identity
 check_disk_identity() {
-  [[ $(disk_identity "$1") == "$2" ]] ||
+  local now
+  now=$(disk_identity "$1") ||
+    die "$1 can't be read any more, so there's no telling whether it's the disk that was chosen. Nothing was changed; choose the disk again"
+  [[ $now == "$2" ]] ||
     die "$1 isn't the disk that was chosen any more; a disk was plugged in or out. Nothing was changed; choose the disk again"
+}
+
+# <disk> <identity>: building the system takes minutes, in which a disk can also be mounted, or
+# one from an earlier install plugged in
+check_before_erase() {
+  validate_disk "$1"
+  validate_partlabels "$1"
+  check_disk_identity "$1" "$2"
 }
 
 # The new system finds its partitions by these labels, so another disk that has them, from an
@@ -163,7 +182,7 @@ validate_partlabels() {
   local disk others
   disk=$(realpath "$1")
   others=$(lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
-    '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' ')
+    '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' ') || die "lsblk can't read the partition labels"
   [[ -z $others ]] || [[ ${ALLOW_SAME_PARTLABELS:-} == 1 ]] ||
     die "$others has partitions from an earlier Ephemeral Nix install, with the labels the new system boots by, so it could start the old one. Detach it while installing, or set ALLOW_SAME_PARTLABELS=1"
 }

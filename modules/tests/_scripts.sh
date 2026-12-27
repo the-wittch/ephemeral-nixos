@@ -16,6 +16,7 @@ fake() {
   chmod +x "$fakes/$1"
 }
 fake lsblk '
+[[ -z ${FAKE_LSBLK_FAILS:-} || "$*" != *$FAKE_LSBLK_FAILS* ]] || exit 32
 case "$*" in
   *PKNAME,PARTLABEL*) printf "%b" "${FAKE_LABELS:-}" ;;
   *-dnbo\ SIZE*) echo "$FAKE_SIZE" ;;
@@ -24,9 +25,9 @@ case "$*" in
   *-ndo\ TYPE*) echo "${FAKE_KIND:-disk}" ;;
   *-nro\ TYPE*) printf "%b" "${FAKE_TYPES:-disk\n}" ;;
   *-nlpo\ NAME*) printf "/dev/vda\n/dev/vda1\n/dev/vda2\n" ;;
-  *-dbP*) echo "SERIAL=\"\" WWN=\"\" SIZE=\"68719476736\" MODEL=\"Same Disk\"" ;;
+  *-dbP*) echo "SERIAL=\"${FAKE_SERIAL:-}\" WWN=\"\" SIZE=\"68719476736\" MODEL=\"Same Disk\"" ;;
 esac'
-fake udevadm 'echo "${FAKE_ID_PATH:-}"'
+fake udevadm '[[ -z ${FAKE_UDEV_FAILS:-} ]] || exit 1; echo "${FAKE_ID_PATH:-}"'
 fake realpath 'echo "$1"'
 fake swapon 'printf "%b" "${FAKE_SWAPS:-}"'
 fake swapoff 'echo "swapoff $*" >>"$CALLS"'
@@ -104,6 +105,38 @@ for o in "${overrides[@]}"; do
 done
 expect "the disk that was chosen is accepted" "FAKE_ID_PATH=a; export FAKE_ID_PATH; check_disk_identity /dev/sdb \"\$(disk_identity /dev/sdb)\"" succeeds
 expect "another disk under the same name is refused" "check_disk_identity /dev/sdb \"\$(FAKE_ID_PATH=a disk_identity /dev/sdb)\"" fails
+
+expect "a disk lsblk can't read has no identity" "FAKE_LSBLK_FAILS=SERIAL; export FAKE_LSBLK_FAILS; disk_identity /dev/sdb" fails
+expect "without a serial, not knowing where it's plugged in is no identity" "FAKE_UDEV_FAILS=1; export FAKE_UDEV_FAILS; disk_identity /dev/sdb" fails
+expect "a serial is enough without it" "FAKE_UDEV_FAILS=1 FAKE_SERIAL=S1; export FAKE_UDEV_FAILS FAKE_SERIAL; disk_identity /dev/sdb" succeeds
+for what in MOUNTPOINTS FSTYPE '-nro TYPE' '-ndo TYPE'; do
+  expect "a disk whose ${what#* } can't be read is refused" "FAKE_LSBLK_FAILS='$what'; export FAKE_LSBLK_FAILS; $disk" fails
+done
+expect "partition labels that can't be read are refused" "FAKE_LSBLK_FAILS=PARTLABEL validate_partlabels /dev/vda" fails
+
+# what install.sh runs last, after building the system for minutes; the erase is a stand-in
+erase="is_block() { true; }; export FAKE_SERIAL=S1; id=\$(disk_identity /dev/vda); CHANGE; check_before_erase /dev/vda \"\$id\"; echo erased >>\"\$CALLS\""
+expect "the disk as it was is erased" "${erase/CHANGE/:}" succeeds
+called erased || {
+  echo "FAIL: the stand-in erase didn't run" >&2
+  failures=$((failures + 1))
+}
+declare -A changes=(
+  [replaced]="export FAKE_SERIAL=S2"
+  [removed]="is_block() { false; }"
+  [unreadable]="export FAKE_LSBLK_FAILS=SERIAL"
+  [mounted]="export FAKE_MOUNTS='/data\n'"
+  [opened]="export FAKE_TYPES='disk\ncrypt\n'"
+  ['added to a volume group']="export FAKE_FSTYPES='LVM2_member\n'"
+  ['joined by an earlier install']="export FAKE_LABELS='/dev/sdb disk-main-luks\n'"
+)
+for c in "${!changes[@]}"; do
+  expect "a disk $c while the system was being built is refused" "${erase/CHANGE/${changes[$c]}}" fails
+  ! called erased || {
+    echo "FAIL: the disk $c was erased" >&2
+    failures=$((failures + 1))
+  }
+done
 
 labels='/dev/vda disk-main-ESP\n/dev/vda disk-main-luks\n'
 expect "the disk's own partition labels are fine" "FAKE_LABELS='$labels' validate_partlabels /dev/vda" succeeds
