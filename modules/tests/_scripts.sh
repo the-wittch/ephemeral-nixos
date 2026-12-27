@@ -124,6 +124,9 @@ for what in MOUNTPOINTS FSTYPE '-nro TYPE' '-ndo TYPE'; do
   expect "a disk whose ${what#* } can't be read is refused" "FAKE_LSBLK_FAILS='$what'; export FAKE_LSBLK_FAILS; $disk" fails
 done
 expect "partition labels that can't be read are refused" "FAKE_LSBLK_FAILS=PARTLABEL validate_partlabels /dev/vda" fails
+# docs/manual-install.md runs these from a shell without pipefail
+expect "partition labels that can't be read are refused without pipefail too" "set +o pipefail; FAKE_LSBLK_FAILS=PARTLABEL validate_partlabels /dev/vda" fails
+expect "btrfs UUIDs that can't be read are refused without pipefail too" "set +o pipefail; FAKE_LSBLK_FAILS=FSTYPE,UUID; export FAKE_LSBLK_FAILS; $disk" fails
 
 # what install.sh runs last, after building the system for minutes; the erase is a stand-in
 erase="is_block() { true; }; export FAKE_SERIAL=S1; id=\$(disk_identity /dev/vda); CHANGE; check_before_erase /dev/vda \"\$id\"; echo erased >>\"\$CALLS\""

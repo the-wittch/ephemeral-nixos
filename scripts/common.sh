@@ -276,7 +276,10 @@ storage_member() {
 # each disk of a btrfs filesystem has its UUID; nothing in the type says there are others
 shares_btrfs() {
   local uuids own all
-  uuids=$(lsblk -nro FSTYPE,UUID -- "$1" | awk '$1 == "btrfs" && $2 { print $2 }') || return 2
+  uuids=$(
+    set -o pipefail
+    lsblk -nro FSTYPE,UUID -- "$1" | awk '$1 == "btrfs" && $2 { print $2 }'
+  ) || return 2
   [[ -n $uuids ]] || return 1
   own=$(lsblk -nrpo NAME -- "$1") && all=$(lsblk -nrpo NAME,FSTYPE,UUID) || return 2
   awk 'FILENAME == ARGV[1] { uuid[$1]; next } FILENAME == ARGV[2] { own[$1]; next }
@@ -296,7 +299,7 @@ disk_in_use() {
 # between choosing and erasing can change what it points at. These don't change; the physical
 # path tells apart two of the same model that report no serial, unless one is plugged in where the
 # other was. The screens run this to show the disk, and install.sh runs it again right before
-# erasing and compares the two as text. It fails when there's too little to tell a disk by.
+# erasing and compares the two as text. It fails when the disk or where it's plugged in can't be read.
 disk_identity() {
   local seen path
   seen=$(lsblk -dbP -o SERIAL,WWN,SIZE,MODEL -- "$1") || return 1
@@ -328,8 +331,11 @@ check_before_erase() {
 validate_partlabels() {
   local disk others
   disk=$(realpath "$1")
-  others=$(lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
-    '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' ') || die "lsblk can't read the partition labels"
+  others=$(
+    set -o pipefail
+    lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
+      '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' '
+  ) || die "lsblk can't read the partition labels"
   [[ -z $others ]] || [[ ${ALLOW_SAME_PARTLABELS:-} == 1 ]] ||
     die "$others has partitions from an earlier Ephemeral Nix install, with the labels the new system boots by, so it could start the old one. Detach it while installing, or set ALLOW_SAME_PARTLABELS=1"
 }

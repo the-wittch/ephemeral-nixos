@@ -1025,6 +1025,31 @@ func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
 	wantStep(t, m, stReview)
 }
 
+func TestReviewWontStartWithoutThePassphrase(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, enter, enter)
+	m = toReviewFromMachine(t, m)
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter, ctrlU, typed("de"), enter, enter, enter, enter)
+	wantStep(t, m, stSecrets)
+	// back out of it without typing them
+	for m.step != stReview {
+		m = press(t, m, esc)
+	}
+	for _, l := range m.reviewLines() {
+		if l.step == stSecrets && l.value != "not set" {
+			t.Errorf("the review says %q", l.value)
+		}
+	}
+	if m.reviewFocus == 0 {
+		m = press(t, m, tab)
+	}
+	m = press(t, m, typed("vda"), enter)
+	wantStep(t, m, stSecrets)
+	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
+	wantStep(t, m, stReview)
+}
+
 func TestPassphraseScreenNamesTheLayout(t *testing.T) {
 	for _, c := range []struct{ layout, variant, live, want string }{
 		{"us", "", "", ""},

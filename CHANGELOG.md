@@ -24,7 +24,7 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 - The passphrase screen now types with the same keymap as the prompt at boot. It used another one with the same name, so on some layouts, such as Czech, German and French, a passphrase with certain characters didn't unlock the disk. Where it can't switch, it says so, now also for variants such as Dvorak. Russian, Greek and other layouts without Latin letters are left as they are, since you couldn't type a username; `us,ru` has both.
 - Changing the keyboard layout from the review asks for the passphrase and password again.
-- The disk that gets erased is always the one you picked from the list. If another disk took its name before you confirmed, the installer could go on with that one; now it goes back to the list.
+- The disk that gets erased is the one you picked from the list. If another disk took its name before you confirmed, the installer could go on with that one; now it goes back to the list.
 - The small install no longer turns on Secure Boot, encrypted DNS or fingerprint login that was ticked before switching from Full, or that the review doesn't show.
 - A swap size without a unit, such as `16`, and a keyboard layout that doesn't exist are refused before the disk is erased instead of after.
 - Right before erasing, `install.sh` repeats every check on the disk, not only that it's the same one: evaluating the system takes minutes, in which it can be mounted, or a disk with an earlier install plugged in.

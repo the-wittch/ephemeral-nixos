@@ -86,6 +86,10 @@ func (m model) reviewLines() []reviewLine {
 	lines = append(lines,
 		reviewLine{"MACHINE", m.a.Hostname + " · " + m.a.Username + " · " + m.a.Swap + " swap", stMachine, false},
 	)
+	secrets := "disk passphrase and login password set"
+	if m.a.Passphrase == "" || m.a.Password == "" {
+		secrets = "not set"
+	}
 	server := "no"
 	if m.a.Server {
 		keys := itoa(len(m.a.SSHKeys)) + " key"
@@ -96,7 +100,7 @@ func (m model) reviewLines() []reviewLine {
 	}
 	lines = append(lines,
 		reviewLine{"SERVER", server, stServer, false},
-		reviewLine{"SECRETS", "disk passphrase and login password set", stSecrets, false},
+		reviewLine{"SECRETS", secrets, stSecrets, false},
 	)
 	return lines
 }
@@ -129,6 +133,13 @@ func (m model) keyReview(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.reviewFocus == 0 {
 			m.editing = true
 			return m, m.goTo(lines[m.reviewSel].step)
+		}
+		// emptied by a change of keyboard layout, and left with esc
+		if m.a.Passphrase == "" || m.a.Password == "" {
+			m.editing = true
+			cmd := m.goTo(stSecrets)
+			m.note = "The disk passphrase and login password have to be typed again."
+			return m, cmd
 		}
 		if m.confirmIn.Value() != filepath.Base(m.a.Disk) {
 			m.note = "Type " + filepath.Base(m.a.Disk) + " exactly to erase it."
