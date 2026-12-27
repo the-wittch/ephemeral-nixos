@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"slices"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func (m *model) placeDiskCursor() {
@@ -34,7 +34,7 @@ func (m model) diskUsable(d disk) bool {
 	return !(d.InUse || d.Installer || d.Member != "")
 }
 
-func (m model) keyDisk(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyDisk(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	cur := m.listCursor[stDisk]
 	switch k.String() {
 	case "up":

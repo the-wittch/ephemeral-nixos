@@ -1,6 +1,6 @@
 package main
 
-import tea "github.com/charmbracelet/bubbletea"
+import tea "charm.land/bubbletea/v2"
 
 type choice struct{ value, label, desc, tag string }
 
@@ -33,7 +33,7 @@ func (m model) choiceCursor(s stepID) int {
 	return 0
 }
 
-func (m model) keyChoice(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyChoice(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	cs := m.choices(m.step)
 	cur := m.choiceCursor(m.step)
 	switch k.String() {

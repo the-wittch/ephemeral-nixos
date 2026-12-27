@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 func (m model) startInstall() (tea.Model, tea.Cmd) {
@@ -73,6 +73,7 @@ func (m *model) poll() {
 	// before the output, so the last lines, written before the status, are never missed
 	code, done := m.run.finished()
 	died := !done && m.run.died()
+	before := len(m.lines)
 	for _, line := range m.follow.next() {
 		if s := stepOf(line); s > m.curStep {
 			m.curStep = s
@@ -81,7 +82,10 @@ func (m *model) poll() {
 			m.lines = append(m.lines, line)
 		}
 	}
-	m.logView.SetContent(strings.Join(m.lines, "\n"))
+	if len(m.lines) > before {
+		// it measures every line of the log, too much to do each tick
+		m.logView.SetContent(strings.Join(m.lines, "\n"))
+	}
 	if !m.showLog {
 		m.logView.GotoBottom()
 	}
@@ -119,7 +123,7 @@ func (m model) endItems() []string {
 	return []string{"Try again", "Change an answer", "Show the full log", "Open a shell"}
 }
 
-func (m model) keyEnd(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyEnd(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.showLog {
 		switch k.String() {
 		case "l", "esc", "q":
@@ -175,7 +179,8 @@ func (m model) keyEnd(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			fresh := newModel(m.cfg)
 			fresh.width, fresh.height = m.width, m.height
-			fresh.logView.Width, fresh.logView.Height = m.logView.Width, m.logView.Height
+			fresh.logView.SetWidth(m.logView.Width())
+			fresh.logView.SetHeight(m.logView.Height())
 			fresh.isOnline = m.isOnline
 			fresh.step = stWelcome
 			fresh.reattached = false
@@ -186,6 +191,15 @@ func (m model) keyEnd(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// The part of the log that's scrolled to, with long lines wrapped at a space; the viewport's own
+// View cuts them.
+func (m model) logLines() []string {
+	w, h := m.logView.Width(), m.logView.Height()
+	top := min(m.logView.YOffset(), len(m.lines))
+	shown := strings.Join(m.lines[top:min(top+h, len(m.lines))], "\n")
+	return strings.Split(lipgloss.NewStyle().Width(w).Height(h).MaxHeight(h).Render(shown), "\n")
 }
 
 func (m model) elapsed() time.Duration {
@@ -226,7 +240,7 @@ func (m model) stepList(failedAt int) []string {
 func (m model) viewInstalling(w int) ([]string, string) {
 	out := append(m.titleLines(w), m.installBar(w), "")
 	if m.showLog {
-		out = append(out, strings.Split(m.logView.View(), "\n")...)
+		out = append(out, m.logLines()...)
 		return out, hint("↑↓", "scroll", "l", "back to the steps")
 	}
 	title := "Installing"
@@ -251,7 +265,7 @@ func (m model) viewEnd(w int) ([]string, string) {
 	var out []string
 	if m.showLog {
 		out = append(m.titleLines(w), "")
-		out = append(out, strings.Split(m.logView.View(), "\n")...)
+		out = append(out, m.logLines()...)
 		return out, hint("↑↓", "scroll", "esc", "back")
 	}
 	if m.step == stDone {

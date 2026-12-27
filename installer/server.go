@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // a variable so the tests can point it at a server of their own
@@ -119,7 +119,7 @@ func (a answers) serverUnanswered() bool {
 	return a.Desktop == "none" && !a.Server || a.Server && len(a.SSHKeys) == 0
 }
 
-func (m model) keyServer(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyServer(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "up", "shift+tab":
 		m.serverFocus = max(m.serverFocus-1, 0)
@@ -144,7 +144,7 @@ func (m model) keyServer(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case m.serverFocus == 0:
-		if s := k.String(); s != "x" && s != " " {
+		if s := k.String(); s != "x" && s != "space" {
 			return m, nil
 		}
 		if m.a.Desktop == "none" {

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"image/color"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/muesli/termenv"
 )
 
@@ -53,7 +55,7 @@ func loadLogo(path string) [][]cell {
 
 // For its first frames the snowflake draws in alternating mauve and blue, then in its own colours.
 func renderLogo(rows [][]cell, frame, age int, effects bool) string {
-	truecolor := lipgloss.ColorProfile() == termenv.TrueColor
+	truecolor := profile == colorprofile.TrueColor
 	flash := effects && age < logoFlash
 	var sb strings.Builder
 	for i, row := range rows {
@@ -65,18 +67,18 @@ func renderLogo(rows [][]cell, frame, age int, effects bool) string {
 				sb.WriteString(c.ch)
 				continue
 			}
-			var col lipgloss.TerminalColor
+			var col color.Color
 			switch {
 			case flash && (frame+i+j)%2 == 0:
-				col = cAccent
+				col = cAccent.pick()
 			case flash:
-				col = cBlue
+				col = cBlue.pick()
 			case truecolor:
 				col = lipgloss.Color("#" + hex2(c.r) + hex2(c.g) + hex2(c.b))
 			case c.r > c.g:
-				col = cAccent
+				col = cAccent.pick()
 			default:
-				col = cBlue
+				col = cBlue.pick()
 			}
 			sb.WriteString(lipgloss.NewStyle().Foreground(col).Render(c.ch))
 		}
@@ -122,9 +124,17 @@ func renderWord(frame, age int, effects bool) string {
 			for k := 0; k < 3; k++ {
 				c += hex2(int(from[k] + (to[k]-from[k])*t))
 			}
-			sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(c)).Bold(true).Render(string(r)))
+			sb.WriteString(lipgloss.NewStyle().Foreground(wordColor(c)).Bold(true).Render(string(r)))
 		}
 		lines = append(lines, sb.String())
 	}
 	return strings.Join(lines, "\n")
+}
+
+// With 16 colours the word goes from mauve to blue; Lip Gloss's own nearest colour is blue all along.
+func wordColor(hex string) color.Color {
+	if c, ok := termenv.ANSI.Color(hex).(termenv.ANSIColor); ok && profile == colorprofile.ANSI {
+		return lipgloss.ANSIColor(c)
+	}
+	return lipgloss.Color(hex)
 }

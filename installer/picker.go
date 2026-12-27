@@ -3,8 +3,8 @@ package main
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 )
 
 // A field with a list under it that narrows as you type. Text that matches nothing is taken
@@ -23,10 +23,8 @@ type picker struct {
 const pickerRows = 6
 
 func newPicker(label string, items []item, value string, allowFree bool, check func(string) error) *picker {
-	in := textinput.New()
-	in.Prompt = ""
+	in := newInput("", "")
 	in.CharLimit = 64
-	in.Cursor.Style = sCursor
 	p := &picker{label: label, items: items, value: value, input: in, allowFree: allowFree, check: check}
 	p.filter()
 	return p
@@ -99,18 +97,20 @@ func (p *picker) commit() error {
 	return nil
 }
 
-func (p *picker) update(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "up":
-		if p.sel > 0 {
-			p.sel--
+func (p *picker) update(msg tea.Msg) tea.Cmd {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		switch k.String() {
+		case "up":
+			if p.sel > 0 {
+				p.sel--
+			}
+			return nil
+		case "down":
+			if p.sel < len(p.matches)-1 {
+				p.sel++
+			}
+			return nil
 		}
-		return nil
-	case "down":
-		if p.sel < len(p.matches)-1 {
-			p.sel++
-		}
-		return nil
 	}
 	var cmd tea.Cmd
 	before := p.input.Value()

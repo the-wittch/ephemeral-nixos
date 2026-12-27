@@ -2,6 +2,17 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.23.0
+
+### Changed
+
+- New installs get config [v6.12.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+- The cursor in the installer's text fields is a mauve block. It used to be dark on dark, and hard to see.
+
+### Fixed
+
+- `ephemeral-install` ends with an error code when its screens can't start, as without a terminal. It used to say what was wrong and end as if it had worked.
+
 ## 3.22.1
 
 ### Fixed

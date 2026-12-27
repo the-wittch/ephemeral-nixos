@@ -3,10 +3,10 @@ package main
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
-func (m model) keyRegion(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyRegion(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	p := m.region[m.regionFocus]
 	switch k.String() {
 	case "tab", "enter", "shift+tab":

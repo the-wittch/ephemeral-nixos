@@ -5,13 +5,22 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // wide enough to use a laptop console (160 columns at 1080p), narrow enough to read on a big one
 const frameWidth = 140
 
-func (m model) View() string {
+func (m model) View() tea.View {
+	v := tea.NewView(m.screen())
+	v.AltScreen = true
+	// with these, ctrl+c is still ctrl+c on a keyboard layout without Latin letters
+	v.KeyboardEnhancements.ReportAlternateKeys = true
+	return v
+}
+
+func (m model) screen() string {
 	if m.width == 0 {
 		return ""
 	}

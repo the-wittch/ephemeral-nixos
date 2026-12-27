@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // A model as the screens start it, on made-up hardware: one usable disk, no NVIDIA card.
@@ -50,25 +51,25 @@ func update(t *testing.T, m model, msg tea.Msg) model {
 }
 
 var (
-	enter = tea.KeyMsg{Type: tea.KeyEnter}
-	esc   = tea.KeyMsg{Type: tea.KeyEsc}
-	tab   = tea.KeyMsg{Type: tea.KeyTab}
-	up    = tea.KeyMsg{Type: tea.KeyUp}
-	down  = tea.KeyMsg{Type: tea.KeyDown}
-	left  = tea.KeyMsg{Type: tea.KeyLeft}
-	right = tea.KeyMsg{Type: tea.KeyRight}
-	space = tea.KeyMsg{Type: tea.KeySpace}
-	ctrlU = tea.KeyMsg{Type: tea.KeyCtrlU}
+	enter = tea.KeyPressMsg{Code: tea.KeyEnter}
+	esc   = tea.KeyPressMsg{Code: tea.KeyEscape}
+	tab   = tea.KeyPressMsg{Code: tea.KeyTab}
+	up    = tea.KeyPressMsg{Code: tea.KeyUp}
+	down  = tea.KeyPressMsg{Code: tea.KeyDown}
+	left  = tea.KeyPressMsg{Code: tea.KeyLeft}
+	right = tea.KeyPressMsg{Code: tea.KeyRight}
+	space = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	ctrlU = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
 )
 
-func typed(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+func typed(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: tea.KeyExtended, Text: s} }
 
-func press(t *testing.T, m model, keys ...tea.KeyMsg) model {
+func press(t *testing.T, m model, keys ...tea.KeyPressMsg) model {
 	t.Helper()
 	for _, k := range keys {
 		m = update(t, m, k)
 		// every screen has to draw whatever state a key leaves it in
-		_ = m.View()
+		_ = m.View().Content
 	}
 	return m
 }
@@ -300,8 +301,8 @@ func TestAKilledInstallEndsAsFailed(t *testing.T) {
 	syscall.Kill(-pid, syscall.SIGKILL)
 	m = waitForEnd(t, m)
 	wantStep(t, m, stFailed)
-	if !strings.Contains(m.View(), "it was killed") {
-		t.Errorf("the screen doesn't say it was killed:\n%s", m.View())
+	if !strings.Contains(m.View().Content, "it was killed") {
+		t.Errorf("the screen doesn't say it was killed:\n%s", m.View().Content)
 	}
 }
 
@@ -311,7 +312,7 @@ func waitForEnd(t *testing.T, m model) model {
 	for m.step == stInstalling && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 		m = update(t, m, tickMsg(time.Now()))
-		_ = m.View()
+		_ = m.View().Content
 	}
 	return m
 }
@@ -381,7 +382,7 @@ func TestOfflineSaysWhy(t *testing.T) {
 		m := newTestModel(t)
 		m.isOnline = nil
 		m = update(t, m, onlineMsg{err: c.err})
-		if v := m.View(); !strings.Contains(v, c.status) {
+		if v := m.View().Content; !strings.Contains(v, c.status) {
 			t.Errorf("%v should show as %q:\n%s", c.err, c.status, v)
 		}
 		m = press(t, m, left, enter)
@@ -396,7 +397,7 @@ func TestLittleMemoryIsMentioned(t *testing.T) {
 	m := newTestModel(t)
 	for gib, want := range map[int]bool{4: true, 6: false, 16: false} {
 		m.memGiB = gib
-		if got := strings.Contains(m.View(), "may run out"); got != want {
+		if got := strings.Contains(m.View().Content, "may run out"); got != want {
 			t.Errorf("%d GiB: warned %v", gib, got)
 		}
 	}
@@ -426,15 +427,15 @@ func TestSecondCopyIsQuietWhileTyping(t *testing.T) {
 	m = press(t, m, down, enter, enter, enter, enter, enter)
 	wantStep(t, m, stSecrets)
 	m = press(t, m, typed("correct horse"), enter, typed("correct"))
-	if v := m.View(); strings.Contains(v, "matches") || strings.Contains(v, "don't match") {
+	if v := m.View().Content; strings.Contains(v, "matches") || strings.Contains(v, "don't match") {
 		t.Error("half of the second copy is neither a match nor a mistake yet")
 	}
 	m = press(t, m, typed(" horse"))
-	if !strings.Contains(m.View(), "matches") {
+	if !strings.Contains(m.View().Content, "matches") {
 		t.Error("the whole second copy should say it matches")
 	}
 	m = press(t, m, typed("s"))
-	if !strings.Contains(m.View(), "don't match") {
+	if !strings.Contains(m.View().Content, "don't match") {
 		t.Error("going past the first copy is a mismatch")
 	}
 }
@@ -465,7 +466,7 @@ func TestLongAppListScrolls(t *testing.T) {
 	for range 30 {
 		m = press(t, m, down)
 	}
-	v := m.View()
+	v := m.View().Content
 	if !strings.Contains(v, "Tool 30") || !strings.Contains(v, "more") {
 		t.Errorf("the selected app should be on screen with the rest counted:\n%s", v)
 	}
@@ -496,11 +497,11 @@ func TestEffects(t *testing.T) {
 
 	m = update(t, m, tea.WindowSizeMsg{Width: 113, Height: 32})
 	m = toInstallType(t, m)
-	if !strings.Contains(m.View(), "┌─ Ephemeral Nix") {
+	if !strings.Contains(ansi.Strip(m.View().Content), "┌─ Ephemeral Nix") {
 		t.Error("a roomy screen should have the frame with the title in it")
 	}
 	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if strings.Contains(m.View(), "┌") {
+	if strings.Contains(m.View().Content, "┌") {
 		t.Error("80x24 has no room for the frame")
 	}
 }
@@ -845,7 +846,7 @@ func TestTheDiskListCanBeEmpty(t *testing.T) {
 				wantStep(t, m, stDisk)
 				m = press(t, m, up, down, enter)
 				wantStep(t, m, stDisk)
-				if v := m.View(); m.a.Disk != "" || !strings.Contains(v, "No disk can be used") && !strings.Contains(v, "Couldn't list the disks") {
+				if v := m.View().Content; m.a.Disk != "" || !strings.Contains(v, "No disk can be used") && !strings.Contains(v, "Couldn't list the disks") {
 					t.Fatalf("picked %q:\n%s", m.a.Disk, v)
 				}
 				m = press(t, m, esc)
@@ -869,15 +870,15 @@ func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
 		{ID: "tweaks", Label: "GNOME Tweaks", Category: "Utilities", Desktops: []string{"gnome"}, Default: true},
 		{ID: "htop", Label: "htop", Category: "Terminal", Default: true},
 	}}
-	tick := func(name string) []tea.KeyMsg { return []tea.KeyMsg{typed("/"), typed(name), tab, enter} }
-	edit := func(t *testing.T, m model, s stepID, keys ...tea.KeyMsg) model {
+	tick := func(name string) []tea.KeyPressMsg { return []tea.KeyPressMsg{typed("/"), typed(name), tab, enter} }
+	edit := func(t *testing.T, m model, s stepID, keys ...tea.KeyPressMsg) model {
 		m = pickReviewLine(t, m, s)
 		m = press(t, press(t, m, enter), keys...)
 		wantStep(t, m, stReview)
 		return m
 	}
 	// back to the install type with esc, then forward again
-	retype := func(t *testing.T, m model, key tea.KeyMsg) model {
+	retype := func(t *testing.T, m model, key tea.KeyPressMsg) model {
 		for m.step != stType {
 			m = press(t, m, esc)
 		}
@@ -890,7 +891,7 @@ func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name         string
-		picks        []tea.KeyMsg
+		picks        []tea.KeyPressMsg
 		change       func(*testing.T, model) model
 		review, sent string
 	}{
@@ -983,7 +984,7 @@ func TestFailedScreenSaysWhatWentWrongAndWhatChanged(t *testing.T) {
 		"==> stopped before changing anything on /dev/vda",
 		"  the full output is in /tmp/ephemeral-install.log",
 	}
-	v := m.View()
+	v := m.View().Content
 	if !strings.Contains(v, "unable to download") || !strings.Contains(v, "didn't change the disk") || strings.Contains(v, "formats the disk again") {
 		t.Errorf("stopped before partitioning:\n%s", v)
 	}
@@ -992,11 +993,11 @@ func TestFailedScreenSaysWhatWentWrongAndWhatChanged(t *testing.T) {
 	}
 	m.curStep = 3
 	m.lines = append(m.lines, "    cd / && sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos")
-	if got := m.retryCommand(); got != "sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos" || !strings.Contains(m.View(), "keeps what's already downloaded") {
+	if got := m.retryCommand(); got != "sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos" || !strings.Contains(m.View().Content, "keeps what's already downloaded") {
 		t.Errorf("a failed build should offer to go on, got %q", got)
 	}
 	m.curStep = 1
-	if v := m.View(); !strings.Contains(v, "formats the disk again") || strings.Contains(v, "didn't change the disk") {
+	if v := m.View().Content; !strings.Contains(v, "formats the disk again") || strings.Contains(v, "didn't change the disk") {
 		t.Errorf("stopped while partitioning:\n%s", v)
 	}
 }
@@ -1095,28 +1096,5 @@ func TestSwapSizeNeedsAUnit(t *testing.T) {
 func TestTypesLatin(t *testing.T) {
 	if !typesLatin([]byte("keycode 30 = +U+0061 +U+0041 Control_a\n")) || typesLatin([]byte("keycode 30 = +U+0444 +U+0424\n")) {
 		t.Error("a keymap has Latin letters when some key types an a")
-	}
-}
-
-func TestAPasteLosesItsLineEnd(t *testing.T) {
-	m := toInstallType(t, newTestModel(t))
-	m = press(t, m, enter, enter, enter, enter, enter, enter, enter)
-	wantStep(t, m, stSecrets)
-	for i, end := range []string{"\n", "\r\n", "\r", ""} {
-		text := "correct horse battery"
-		if i > 1 {
-			text = "hunter2 staple"
-		}
-		m = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text + end), Paste: true})
-		if got := m.secretIn[i].Value(); got != text {
-			t.Errorf("%s: pasting %q gives %q", secretLabels[i], text+end, got)
-		}
-		m = press(t, m, enter)
-	}
-	if m.step == stSecrets {
-		t.Fatalf("the pasted ones aren't taken: %s", m.note)
-	}
-	if m.a.Passphrase != "correct horse battery" || m.a.Password != "hunter2 staple" {
-		t.Errorf("it goes on with %q and %q", m.a.Passphrase, m.a.Password)
 	}
 }

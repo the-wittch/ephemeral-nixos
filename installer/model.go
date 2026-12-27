@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 )
 
 type stepID int
@@ -149,8 +149,8 @@ func newInput(value, placeholder string) textinput.Model {
 	in.SetValue(value)
 	in.Placeholder = placeholder
 	in.CharLimit = 128
-	in.Cursor.Style = sCursor
-	in.PlaceholderStyle = sDim
+	field := textinput.StyleState{Placeholder: sDim}
+	in.SetStyles(textinput.Styles{Focused: field, Blurred: field, Cursor: textinput.CursorStyle{Color: cAccent.pick(), Blink: true}})
 	return in
 }
 
@@ -217,13 +217,13 @@ func newModel(cfg config) model {
 		newInput(m.a.Swap, m.a.Swap),
 	}
 	m.appQuery = newInput("", "name or what it does")
-	m.appQuery.Width = 18
+	m.appQuery.SetWidth(18)
 	m.keyIn = newInput("", "ssh-ed25519 AAAA… or github:yourname")
 	// an RSA key is 750 characters or so
 	m.keyIn.CharLimit = 4096
 	m.secretIn = []textinput.Model{newSecret(), newSecret(), newSecret(), newSecret()}
 	m.confirmIn = newInput("", "")
-	m.logView = viewport.New(80, 20)
+	m.logView = viewport.New(viewport.WithWidth(80), viewport.WithHeight(20))
 	return m
 }
 
@@ -368,10 +368,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.logView.Width = min(msg.Width-6, frameWidth-2)
-		m.logView.Height = max(msg.Height-10, 5)
+		m.logView.SetWidth(min(msg.Width-6, frameWidth-2))
+		m.logView.SetHeight(max(msg.Height-10, 5))
 		// so a long key scrolls inside its field instead of off the screen
-		m.keyIn.Width = max(min(msg.Width-4, frameWidth)-30, 20)
+		m.keyIn.SetWidth(max(min(msg.Width-4, frameWidth)-30, 20))
 		return m, nil
 	case keysMsg:
 		return m.gotKeys(msg), nil
@@ -418,17 +418,59 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case execDoneMsg:
 		m.onlineRound++
 		return m, checkOnline(0, m.onlineRound)
-	case tea.KeyMsg:
-		if msg.Paste {
-			// copied with its line end, which a field would turn into a space
-			msg.Runes = []rune(strings.TrimRight(string(msg.Runes), "\r\n"))
-		}
-		return m.key(msg)
+	case tea.KeyPressMsg:
+		return m.key(plainKey(msg))
+	case tea.PasteMsg:
+		return m.paste(msg)
 	}
 	return m, nil
 }
 
-func (m model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+// what's pasted goes in the field with the cursor, if there is one
+func (m model) paste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	m.note = ""
+	// copied with its line end, which a field would turn into a space
+	msg.Content = strings.TrimRight(msg.Content, "\r\n")
+	var in *textinput.Model
+	switch m.step {
+	case stRegion:
+		return m, m.region[m.regionFocus].update(msg)
+	case stOptions:
+		switch m.optRow() {
+		case optVault:
+			in = &m.vaultIn
+		case optControlDID:
+			in = &m.controldIn
+		case optCustomDNS:
+			in = &m.customDNSIn
+		}
+	case stApps:
+		if m.appSearching {
+			in = &m.appQuery
+			m.appIdx = 0
+		}
+	case stMachine:
+		in = &m.machineIn[m.machineFocus]
+	case stServer:
+		if m.serverFocus == 1 {
+			in = &m.keyIn
+		}
+	case stSecrets:
+		in = &m.secretIn[m.secretFocus]
+	case stReview:
+		if m.reviewFocus == 1 {
+			in = &m.confirmIn
+		}
+	}
+	if in == nil {
+		return m, nil
+	}
+	var cmd tea.Cmd
+	*in, cmd = in.Update(msg)
+	return m, cmd
+}
+
+func (m model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if k.String() == "ctrl+c" || (k.String() == "q" && m.step == stInstalling) {
 		// the install carries on without the screens
 		m.quitTo = "shell"

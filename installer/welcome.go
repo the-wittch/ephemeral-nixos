@@ -1,18 +1,19 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 var welcomeItems = []string{"Install", "Connect to Wi-Fi", "Open a shell"}
 
-func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyWelcome(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	cur := m.listCursor[stWelcome]
 	switch k.String() {
 	case "left", "up", "shift+tab":
@@ -49,7 +50,10 @@ func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// the list builds the config, so only once an install is under way
 			return m, tea.Batch(m.goTo(stDisk), loadCatalogCmd(m.cfg))
 		case 1:
-			return m, tea.ExecProcess(exec.Command("nmtui"), func(error) tea.Msg { return execDoneMsg{} })
+			nmtui := exec.Command("nmtui")
+			// it needs the terminal, which screenOutput isn't
+			nmtui.Stdout = os.Stdout
+			return m, tea.ExecProcess(nmtui, func(error) tea.Msg { return execDoneMsg{} })
 		case 2:
 			m.quitTo = "shell"
 			return m, tea.Quit

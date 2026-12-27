@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type reviewLine struct {
@@ -105,7 +105,7 @@ func (m model) reviewLines() []reviewLine {
 	return lines
 }
 
-func (m model) keyReview(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyReview(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	lines := m.reviewLines()
 	switch k.String() {
 	case "tab", "shift+tab":
@@ -183,9 +183,9 @@ func (m model) viewReview(w int) ([]string, string) {
 	}
 	name := filepath.Base(m.a.Disk)
 	prompt := "Type " + sRed.Bold(true).Render(name) + " to erase it and install:  "
-	box := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(cDim).Padding(0, 1).Width(w - 2)
+	box := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(cDim.pick()).Padding(0, 1).Width(w)
 	if m.reviewFocus == 1 {
-		box = box.BorderForeground(cAccent)
+		box = box.BorderForeground(cAccent.pick())
 	}
 	if !spaced {
 		out = append(out, "")

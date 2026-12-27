@@ -3,7 +3,7 @@ package main
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 type optRow int
@@ -101,7 +101,7 @@ func (m model) optErrs() (vault, controld, custom error) {
 	return vault, controld, custom
 }
 
-func (m model) keyOptions(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.optRows()
 	m.optFocus = min(m.optFocus, len(rows)-1)
 	row := rows[m.optFocus]
@@ -154,14 +154,14 @@ func (m model) keyOptions(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if row == optDNS {
 		switch k.String() {
-		case "x", " ", "right", "l":
+		case "x", "space", "right", "l":
 			m.a.setDNS(m.a.dnsChoice() + 1)
 		case "left", "h":
 			m.a.setDNS(m.a.dnsChoice() - 1)
 		}
 		return m, nil
 	}
-	if s := k.String(); s != "x" && s != " " {
+	if s := k.String(); s != "x" && s != "space" {
 		return m, nil
 	}
 	switch row {

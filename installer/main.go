@@ -10,10 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	tea "github.com/charmbracelet/bubbletea"
-
-	// before Bubble Tea's init, so it doesn't wait on the terminal
-	_ "ephemeral-install/internal/early"
+	tea "charm.land/bubbletea/v2"
 )
 
 var version = ""
@@ -95,7 +92,9 @@ func main() {
 		os.Exit(runHeadless(cfg, a))
 	}
 
-	final, err := tea.NewProgram(newModel(cfg), tea.WithAltScreen()).Run()
+	// Bubble Tea writes every key press to the file this names, the passphrase included
+	os.Unsetenv("TEA_TRACE")
+	final, err := tea.NewProgram(newModel(cfg), tea.WithColorProfile(profile), tea.WithOutput(screenOutput())).Run()
 	if err != nil {
 		uiLog.Printf("the screens stopped: %v", err)
 		fmt.Fprintf(os.Stderr, "error: %v\nDetails are in %s.\n", err, logPath)
@@ -115,6 +114,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "couldn't reboot:", err)
 			os.Exit(1)
 		}
+	}
+	if err != nil {
+		os.Exit(1)
 	}
 }
 

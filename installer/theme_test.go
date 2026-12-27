@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 // The colours are the config's design tokens, as the ephemeral command's are, so the installer
@@ -27,7 +25,7 @@ func TestTheColoursAreTheConfigsTokens(t *testing.T) {
 	if err := json.Unmarshal(raw, &tokens); err != nil {
 		t.Fatal(err)
 	}
-	check := func(name string, got lipgloss.CompleteColor, want colour, slot bool) {
+	check := func(name string, got completeColor, want colour, slot bool) {
 		t.Helper()
 		if want.Dark == "" {
 			t.Errorf("%s: no such token in the config's file", name)
@@ -37,7 +35,7 @@ func TestTheColoursAreTheConfigsTokens(t *testing.T) {
 			t.Errorf("%s: theme.go has %s/%s, the token is %s/%s", name, got.TrueColor, got.ANSI256, want.Dark, want.ANSI256)
 		}
 	}
-	for name, c := range map[string]lipgloss.CompleteColor{
+	for name, c := range map[string]completeColor{
 		"muted": cSub, "faint": cDim, "surfaceSelected": cSurface, "brandPrimary": cAccent,
 		"brandSecondary": cBlue, "success": cGreen, "warning": cYellow, "critical": cRed,
 	} {
