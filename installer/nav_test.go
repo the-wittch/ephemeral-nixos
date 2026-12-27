@@ -881,6 +881,30 @@ func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
 	}
 }
 
+// after a failed install and Open a shell, or a crash, the screens start at the welcome screen again
+func TestInstallClosesWhatTheLastTryLeftOpen(t *testing.T) {
+	m := newTestModel(t)
+	dir := t.TempDir()
+	m.cfg.dryRun, m.cfg.scriptsDir = false, dir
+	script := func(body string) {
+		if err := os.WriteFile(filepath.Join(dir, "install.sh"), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script("echo 'error: /mnt has something on it that the installer did not mount' >&2; exit 1\n")
+	m = press(t, m, enter)
+	wantStep(t, m, stWelcome)
+	if !strings.Contains(m.note, "/mnt has something on it") {
+		t.Errorf("note: %q", m.note)
+	}
+	script("echo \"$*\" >" + dir + "/args\n")
+	m = press(t, m, enter)
+	wantStep(t, m, stDisk)
+	if got := readTrim(filepath.Join(dir, "args")); got != "--teardown" {
+		t.Errorf("install.sh was run with %q before listing the disks", got)
+	}
+}
+
 func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
 	m := toInstallType(t, newTestModel(t))
 	m = press(t, m, enter, enter, enter)

@@ -144,7 +144,10 @@ func (m model) viewDisk(w int) ([]string, string) {
 		}
 	}
 	if cur < 0 {
-		out = append(out, "", sYellow.Render(g.warn+" No disk can be used. Close what's open on the one to install on; the troubleshooting page says how."))
+		out = append(out, "", sYellow.Render(g.warn+" No disk can be used, for the reasons above."),
+			sText.Render("  If the one to install on is in use, open a shell from the welcome screen and close what's"),
+			sText.Render("  open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>."),
+			sText.Render("  More at github.com/the-wittch/ephemeral-nixos, in docs/troubleshooting.md."))
 		return out, hint("esc", "back")
 	}
 	d := m.disks[cur]

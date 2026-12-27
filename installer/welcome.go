@@ -39,6 +39,12 @@ func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.note = "This computer started in legacy BIOS mode. Restart it in UEFI mode to install."
 				return m, nil
 			}
+			// left mounted by an install that ended after its screens were closed, the disk to install
+			// on would be listed as in use
+			if err := teardown(m.cfg); err != nil {
+				m.note = "Couldn't close what the last try left open: " + err.Error()
+				return m, nil
+			}
 			// the list builds the config, so only once an install is under way
 			return m, tea.Batch(m.goTo(stDisk), loadCatalogCmd(m.cfg))
 		case 1:
