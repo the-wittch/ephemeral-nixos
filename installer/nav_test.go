@@ -1,8 +1,12 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -353,10 +357,55 @@ func TestAppListCanBeRetried(t *testing.T) {
 	}
 }
 
+var errNoNetwork = errors.New("dial tcp: lookup cache.nixos.org: no such host")
+
+func TestOfflineSaysWhy(t *testing.T) {
+	page := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer page.Close()
+	// what a sign-in page does to a TLS connection: a certificate that isn't the cache's
+	url := cacheURL
+	defer func() { cacheURL = url }()
+	cacheURL = page.URL
+	signIn := online()
+
+	clock := fmt.Errorf("Get: %w", &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}})
+	for _, c := range []struct {
+		err         error
+		status, fix string
+	}{
+		{errNoNetwork, "Not connected", "Connect to the internet first"},
+		{signIn, "downloads are blocked", "sign in first"},
+		{errBlocked, "downloads are blocked", "sign in first"},
+		{clock, "The date is wrong", "sudo date -s"},
+	} {
+		m := newTestModel(t)
+		m.isOnline = nil
+		m = update(t, m, onlineMsg{err: c.err})
+		if v := m.View(); !strings.Contains(v, c.status) {
+			t.Errorf("%v should show as %q:\n%s", c.err, c.status, v)
+		}
+		m = press(t, m, left, enter)
+		wantStep(t, m, stWelcome)
+		if !strings.Contains(m.note, c.fix) {
+			t.Errorf("%v: note %q, want %q", c.err, m.note, c.fix)
+		}
+	}
+}
+
+func TestLittleMemoryIsMentioned(t *testing.T) {
+	m := newTestModel(t)
+	for gib, want := range map[int]bool{4: true, 6: false, 16: false} {
+		m.memGiB = gib
+		if got := strings.Contains(m.View(), "may run out"); got != want {
+			t.Errorf("%d GiB: warned %v", gib, got)
+		}
+	}
+}
+
 func TestWelcomeOfflineOffersWiFi(t *testing.T) {
 	m := newTestModel(t)
 	m.isOnline = nil
-	m = update(t, m, onlineMsg{ok: false})
+	m = update(t, m, onlineMsg{err: errNoNetwork})
 	if welcomeItems[m.listCursor[stWelcome]] != "Connect to Wi-Fi" {
 		t.Errorf("offline, the cursor should start on Wi-Fi, got %q", welcomeItems[m.listCursor[stWelcome]])
 	}
@@ -366,7 +415,7 @@ func TestWelcomeOfflineOffersWiFi(t *testing.T) {
 		t.Error("installing offline should say why it can't")
 	}
 	m = press(t, m, right)
-	m = update(t, m, onlineMsg{ok: true})
+	m = update(t, m, onlineMsg{})
 	if m.listCursor[stWelcome] != 0 {
 		t.Error("once online, the cursor should move to Install")
 	}
@@ -392,12 +441,12 @@ func TestSecondCopyIsQuietWhileTyping(t *testing.T) {
 
 func TestOnlyTheNewestConnectionCheckCarriesOn(t *testing.T) {
 	m := newTestModel(t)
-	m = update(t, m, onlineMsg{ok: false})
+	m = update(t, m, onlineMsg{err: errNoNetwork})
 	m = update(t, m, execDoneMsg{})
-	if _, cmd := m.Update(onlineMsg{ok: false, round: 0}); cmd != nil {
+	if _, cmd := m.Update(onlineMsg{err: errNoNetwork, round: 0}); cmd != nil {
 		t.Error("a check from before nmtui should stop, not start another")
 	}
-	if _, cmd := m.Update(onlineMsg{ok: false, round: 1}); cmd == nil {
+	if _, cmd := m.Update(onlineMsg{err: errNoNetwork, round: 1}); cmd == nil {
 		t.Error("the newest check should keep going while offline")
 	}
 }
@@ -937,6 +986,14 @@ func TestFailedScreenSaysWhatWentWrongAndWhatChanged(t *testing.T) {
 	v := m.View()
 	if !strings.Contains(v, "unable to download") || !strings.Contains(v, "didn't change the disk") || strings.Contains(v, "formats the disk again") {
 		t.Errorf("stopped before partitioning:\n%s", v)
+	}
+	if m.retryCommand() != "" {
+		t.Error("nothing was downloaded to the disk yet, so there's nothing to go on with")
+	}
+	m.curStep = 3
+	m.lines = append(m.lines, "    cd / && sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos")
+	if got := m.retryCommand(); got != "sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos" || !strings.Contains(m.View(), "keeps what's already downloaded") {
+		t.Errorf("a failed build should offer to go on, got %q", got)
 	}
 	m.curStep = 1
 	if v := m.View(); !strings.Contains(v, "formats the disk again") || strings.Contains(v, "didn't change the disk") {

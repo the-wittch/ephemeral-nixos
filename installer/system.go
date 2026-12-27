@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -250,16 +253,41 @@ func isUEFI() bool {
 	return err == nil
 }
 
-func online() bool {
+// a variable so the tests can point it at a server of their own
+var cacheURL = "https://cache.nixos.org/nix-cache-info"
+
+func online() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://cache.nixos.org/nix-cache-info", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cacheURL, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return false
+		return err
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return errBlocked
+	}
+	return nil
+}
+
+var errBlocked = errors.New("the download server didn't answer as it should")
+
+// Why it isn't online: a line for the welcome screen, and what to do about it. A wrong clock and a
+// network with a sign-in page both have a connection, so Connect to Wi-Fi doesn't help.
+func offlineReason(err error, now time.Time) (status, fix string) {
+	var expired x509.CertificateInvalidError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &expired) && expired.Reason == x509.Expired:
+		return "The date is wrong: " + now.Format("2 Jan 2006") + ".",
+			`Downloads need the right date. Open a shell: sudo date -s "2026-01-31 12:00"`
+	case errors.As(err, &cert), errors.Is(err, errBlocked):
+		return "Connected, but downloads are blocked.",
+			"This network blocks cache.nixos.org, or wants you to sign in first. Try another."
+	}
+	return "Not connected. Connect to Wi-Fi or plug in a cable.",
+		"Connect to the internet first. The install downloads the system."
 }
 
 var configTagRe = regexp.MustCompile(`ephemeral-nixos-config/(v[0-9]+\.[0-9]+\.[0-9]+)`)
@@ -324,6 +352,9 @@ func keymap(layout, variant string) string {
 	}
 	return layout + " (" + variant + ")"
 }
+
+// the install test's memory; the live system is in memory too, so less can run out
+const minMemoryGiB = 6
 
 // below this a full install fills up fast, since old generations stay until they're cleaned up
 const minDiskSize = 32 << 30

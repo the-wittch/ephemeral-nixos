@@ -54,7 +54,9 @@ type model struct {
 	a             answers
 	note          string
 
-	isOnline    *bool
+	isOnline *bool
+	// why it isn't
+	offline     error
 	onlineRound int
 	uefi        bool
 	memGiB      int
@@ -130,7 +132,7 @@ type model struct {
 
 // round counts the checks started after nmtui, so an older round stops instead of running alongside
 type onlineMsg struct {
-	ok    bool
+	err   error
 	round int
 }
 type catalogMsg struct {
@@ -376,7 +378,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.round != m.onlineRound {
 			return m, nil
 		}
-		v := msg.ok
+		v := msg.err == nil
+		if !v && (m.offline == nil || m.offline.Error() != msg.err.Error()) {
+			uiLog.Printf("checking the connection: %v", msg.err)
+		}
+		m.offline = msg.err
 		was := m.isOnline
 		m.isOnline = &v
 		if m.step != stWelcome {
