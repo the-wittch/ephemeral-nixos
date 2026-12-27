@@ -273,7 +273,7 @@ func (m model) viewEnd(w int) ([]string, string) {
 			out = append(out, "   "+sText.Render("At boot, unlock the disk with your passphrase, then log in as "+user+"."), "")
 		}
 		if m.a.SecureBoot {
-			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it doesn't have this", "machine's keys yet. The config's security notes say how to put them in."}
+			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it has no keys yet. See", "docs/security.md at github.com/the-wittch/ephemeral-nixos-config."}
 			if m.setupMode && !setupMode() {
 				sb = []string{"Secure Boot: this machine's keys are in the firmware. At the reboot, turn", "Secure Boot on in the firmware settings, and set a firmware password."}
 			}

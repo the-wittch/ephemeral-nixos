@@ -519,7 +519,8 @@ if [[ $SECURE_BOOT == true ]]; then
     echo "the firmware settings, and set a firmware password."
   else
     echo "Secure Boot: the keys are made, but the firmware wasn't in Setup Mode, so it doesn't have them."
-    echo "Put it in Setup Mode, run ephemeral-update, then turn Secure Boot on (the config's security notes)."
+    echo "Put it in Setup Mode, run ephemeral update, then turn Secure Boot on. The steps are in"
+    echo "docs/security.md at https://github.com/the-wittch/ephemeral-nixos-config."
   fi
   echo
 fi
