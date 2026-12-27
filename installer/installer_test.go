@@ -145,7 +145,7 @@ func TestSettingsMatchTheVariables(t *testing.T) {
 			"DISK="+a.Disk, "INSTALL_HOSTNAME="+a.Hostname, "INSTALL_USERNAME="+a.Username,
 			"INSTALL_DESKTOP="+a.Desktop, "NVIDIA_DRIVER="+a.Nvidia, "KEYBOARD_LAYOUT="+a.Layout,
 			"KEYBOARD_VARIANT="+a.Variant, "LOCALE="+a.Locale, "TIMEZONE="+a.Timezone, "PROFILE="+a.Profile,
-			"EXTRAS="+b(a.Extras), "OPENSNITCH="+b(a.OpenSnitch), "PASS_SSH_AGENT="+b(a.PassAgent),
+			"EXTRAS="+b(a.Extras), "OPENSNITCH="+b(a.OpenSnitch), "SSH_AGENT="+a.SSHAgent, "SSH_AGENT_SOCKET="+a.AgentSocket,
 			"PASS_SSH_VAULT="+a.Vault, "CONTROLD_RESOLVER="+a.ControlDID, "ENCRYPTED_DNS="+a.DNS,
 			"CUSTOM_DNS="+strings.Join(a.CustomDNS, " "), "FINGERPRINT="+b(a.Fingerprint),
 			"SECURE_BOOT="+b(a.SecureBoot), "SERVER="+b(a.Server), "SSH_KEYS="+strings.Join(a.SSHKeys, "\n"),
@@ -164,7 +164,8 @@ func TestSettingsMatchTheVariables(t *testing.T) {
 	everything := func(a *answers) {
 		a.Hostname, a.Username, a.Swap, a.Timezone = "my-laptop", "alice", "16G", "Europe/Berlin"
 		a.Desktop, a.Nvidia, a.Layout, a.Variant, a.Locale = "gnome", "open", "de", "nodeadkeys", "de_DE.UTF-8"
-		a.Extras, a.PassAgent, a.Fingerprint, a.SecureBoot, a.Server = true, true, true, true, true
+		a.Extras, a.Fingerprint, a.SecureBoot, a.Server = true, true, true, true
+		a.SSHAgent = "proton-pass"
 		a.Vault = "Work & <keys> für alle"
 		a.SSHKeys = []string{`ssh-ed25519 AAAAC3 alice's "old" <laptop> \ $HOME ${x}`, "ssh-rsa AAAAB3 b"}
 	}
@@ -178,6 +179,11 @@ func TestSettingsMatchTheVariables(t *testing.T) {
 		"Control D":                     func(a *answers) { a.DNS, a.ControlDID = "controld", "abcd1234" },
 		"no desktop":                    func(a *answers) { a.Desktop, a.Server, a.SSHKeys = "none", true, []string{"ssh-ed25519 AAAAC3"} },
 		"keys left from before":         func(a *answers) { a.SSHKeys = []string{"ssh-ed25519 AAAAC3"} },
+		"an SSH agent of your own":      func(a *answers) { a.SSHAgent, a.AgentSocket = "custom", "~/.ssh/agent.sock" },
+		"Bitwarden, with a socket left": func(a *answers) { a.SSHAgent, a.AgentSocket = "bitwarden", "~/.ssh/agent.sock" },
+		"an app's agent, no desktop": func(a *answers) {
+			a.Desktop, a.Server, a.SSHKeys, a.SSHAgent = "none", true, []string{"ssh-ed25519 AAAAC3"}, "1password"
+		},
 		"no OpenSnitch":                 func(a *answers) { a.OpenSnitch = false },
 		"small, with everything ticked": func(a *answers) { everything(a); a.Profile, a.DNS, a.ControlDID = "minimal", "controld", "abcd1234" },
 	} {
@@ -203,6 +209,63 @@ func TestSettingsMatchTheVariables(t *testing.T) {
 				t.Errorf("install.sh read %s, want %s", read, want)
 			}
 		})
+	}
+}
+
+// usePassSshAgent and PASS_SSH_AGENT are from before config 7.2.0
+func TestOldPassAgentAnswers(t *testing.T) {
+	for given, want := range map[string]string{
+		`"usePassSshAgent":true`:                         "proton-pass",
+		`"usePassSshAgent":false`:                        "desktop",
+		`"usePassSshAgent":true,"sshAgent":"bitwarden"`:  "bitwarden",
+		`"sshAgent":"custom","sshAgentSocket":"/run/a"`:  "custom",
+		`"usePassSshAgent":"true"`:                       "",
+		`"sshAgent":"custom"`:                            "",
+		`"sshAgent":"keepassxc"`:                         "",
+		`"sshAgent":"proton-pass","passSshVault":"a\"b"`: "",
+	} {
+		file := filepath.Join(t.TempDir(), "answers.json")
+		os.WriteFile(file, []byte(`{"diskDevice":"/dev/vda","passphrase":"correct horse","password":"pw",`+given+`}`), 0o600)
+		a, err := readAnswers(file)
+		if want == "" && err == nil {
+			t.Errorf("%s should be refused", given)
+		}
+		if want != "" && (err != nil || a.SSHAgent != want) {
+			t.Errorf("%s gives %q, %v; want %q", given, a.SSHAgent, err, want)
+		}
+	}
+	for vars, want := range map[string]string{
+		"PASS_SSH_AGENT=true":                     "proton-pass Personal",
+		"PASS_SSH_AGENT=false":                    "desktop Personal",
+		"PASS_SSH_AGENT=true SSH_AGENT=1password": "1password Personal",
+		"PASS_SSH_AGENT=yes":                      "",
+		"SSH_AGENT=custom":                        "",
+		"SSH_AGENT=keepassxc":                     "",
+	} {
+		cmd := exec.Command("bash", "-euo", "pipefail", "-c", `source "$SCRIPTS/common.sh"; settle_answers; echo "$SSH_AGENT $PASS_SSH_VAULT"`)
+		cmd.Env = append(os.Environ(), "PASS_SSH_VAULT=", "PROFILE=full", "INSTALL_DESKTOP=gnome", "FINGERPRINT=false", "SECURE_BOOT=false", "SERVER=false", "SCRIPTS="+os.Getenv("EPHEMERAL_SCRIPTS"))
+		cmd.Env = append(cmd.Env, strings.Fields(vars)...)
+		out, err := cmd.Output()
+		if got := strings.TrimSpace(string(out)); (want == "") != (err != nil) || got != want {
+			t.Errorf("%s gives %q, %v; want %q", vars, got, err, want)
+		}
+	}
+}
+
+// the vault is asked for whichever variable picked Proton Pass
+func TestVaultIsAskedFor(t *testing.T) {
+	for _, agent := range []string{"PASS_SSH_AGENT=true", "SSH_AGENT=proton-pass"} {
+		cmd := exec.Command("bash", "-euo", "pipefail", "-c", `source "$SCRIPTS/common.sh"
+			source <(sed -n '/^ask_settings()/,/^}/p' "$SCRIPTS/install.sh")
+			ask_settings >/dev/null; settle_answers; echo "$SSH_AGENT $PASS_SSH_VAULT"`)
+		cmd.Env = append(os.Environ(), agent, "PASS_SSH_VAULT=", "SCRIPTS="+os.Getenv("EPHEMERAL_SCRIPTS"),
+			"PROFILE=full", "INSTALL_DESKTOP=gnome", "NVIDIA_DRIVER=none", "KEYBOARD_LAYOUT=us", "LOCALE=en_US.UTF-8",
+			"EXTRAS=false", "OPENSNITCH=true", "ENCRYPTED_DNS=none", "FINGERPRINT=false", "SECURE_BOOT=false", "SERVER=false")
+		cmd.Stdin = strings.NewReader("Work\n")
+		out, err := cmd.Output()
+		if got := strings.TrimSpace(string(out)); err != nil || got != "proton-pass Work" {
+			t.Errorf("%s gives %q, %v", agent, got, err)
+		}
 	}
 }
 

@@ -49,6 +49,8 @@ func TestValidationMatchesConfig(t *testing.T) {
 		"keyboardVariant":  checkVariant,
 		"locale":           checkLocale,
 		"passSshVault":     checkVault,
+		"sshAgent":         checkSSHAgent,
+		"sshAgentSocket":   checkSocket,
 		"controldResolver": checkControlD,
 		"customDns":        checkCustomDNS,
 		"desktop":          checkDesktop,

@@ -321,8 +321,12 @@ func TestOptionFieldsTakeTheCursor(t *testing.T) {
 	m := toInstallType(t, newTestModel(t))
 	m = press(t, m, enter, down, down, space)
 	wantStep(t, m, stOptions)
+	if m.optRow() != optAgent || m.a.SSHAgent != "proton-pass" {
+		t.Fatalf("one on from the desktop's own SSH agent should be Proton Pass, got %q", m.a.SSHAgent)
+	}
+	m = press(t, m, down)
 	if m.optRow() != optVault || !m.vaultIn.Focused() {
-		t.Fatal("ticking the Pass SSH agent should put the cursor in the vault name")
+		t.Fatal("Proton Pass should have a vault name field below it")
 	}
 	m = press(t, m, ctrlU, typed("Work keys"), down, left, left)
 	if m.optRow() != optDNS || m.a.DNS != "controld" {
@@ -341,6 +345,24 @@ func TestOptionFieldsTakeTheCursor(t *testing.T) {
 	wantStep(t, m, stApps)
 	if m.a.Vault != "Work keys" || m.a.ControlDID != "abcd1234" || m.note != "" {
 		t.Errorf("vault %q, resolver %q, note %q", m.a.Vault, m.a.ControlDID, m.note)
+	}
+}
+
+func TestOwnSSHAgentNeedsASocket(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, down, down, left)
+	if m.optRow() != optAgent || m.a.SSHAgent != "custom" {
+		t.Fatalf("left from the desktop's own should wrap round to Other, got %q", m.a.SSHAgent)
+	}
+	m = press(t, m, enter)
+	wantStep(t, m, stOptions)
+	if m.optRow() != optSocket || !m.socketIn.Focused() || m.problem() == "" {
+		t.Fatalf("an empty socket should keep the cursor on it and say why, got %q", m.problem())
+	}
+	m = press(t, m, typed("~/.ssh/agent.sock"), enter)
+	wantStep(t, m, stApps)
+	if m.a.AgentSocket != "~/.ssh/agent.sock" {
+		t.Errorf("socket: %q", m.a.AgentSocket)
 	}
 }
 
@@ -1071,13 +1093,18 @@ func TestPassphraseScreenNamesTheLayout(t *testing.T) {
 func TestSmallInstallLeavesTheOptionsOut(t *testing.T) {
 	a := defaultAnswers()
 	a.SecureBoot, a.Fingerprint, a.DNS = true, true, "quad9"
-	a.Extras, a.PassAgent, a.Apps = true, true, []string{"zed"}
-	if got := a.reviewed().settled(); !got.SecureBoot || !got.Fingerprint || got.DNS != "quad9" || !got.Extras || !got.PassAgent || len(got.Apps) != 1 {
+	a.Extras, a.SSHAgent, a.Apps = true, "proton-pass", []string{"zed"}
+	if got := a.reviewed().settled(); !got.SecureBoot || !got.Fingerprint || got.DNS != "quad9" || !got.Extras || got.SSHAgent != "proton-pass" || len(got.Apps) != 1 {
 		t.Errorf("the full install lost its options: %+v", got)
 	}
 	a.Profile = "minimal"
-	if got := a.reviewed().settled(); got.SecureBoot || got.Fingerprint || got.DNS != "" || got.Extras || got.PassAgent || got.Vault != "" || len(got.Apps) != 0 {
+	if got := a.reviewed().settled(); got.SecureBoot || got.Fingerprint || got.DNS != "" || got.Extras || got.SSHAgent != "" || got.Vault != "" || len(got.Apps) != 0 {
 		t.Errorf("the small install kept some: %+v", got)
+	}
+	// picked before going back and choosing no desktop, where the options don't ask
+	a.Profile, a.Desktop, a.SSHAgent, a.AgentSocket = "full", "none", "custom", "~/.ssh/agent.sock"
+	if got := a.reviewed().settled(); got.SSHAgent != "" || got.AgentSocket != "" {
+		t.Errorf("no desktop kept the SSH agent: %+v", got)
 	}
 }
 

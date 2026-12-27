@@ -7,6 +7,8 @@
   "keyboardVariant": ["", "nodeadkeys", "dvorak,", "a_b-1", "No Dead", "a;b"],
   "locale": ["en_US.UTF-8", "de_DE.UTF-8", "de_DE", "en_US.utf8", "x;y.UTF-8", ""],
   "passSshVault": ["Personal", "ossecrets", "My Vault", "x$(reboot)", "a\"b", "a`b`", "a\\b", "a\nb", ""],
+  "sshAgent": ["desktop", "proton-pass", "bitwarden", "1password", "custom", "keepassxc", "Desktop", ""],
+  "sshAgentSocket": ["", "~/.ssh/agent.sock", "/run/user/1000/a-b_c/agent.sock", "agent.sock", "~alice/agent.sock", "~", "~/a b", "~/x$(reboot)", "/a\"b", "/a\nb"],
   "controldResolver": ["abcd1234", "a_b-c", "a b", "x;y", "a.b", "x$(reboot)", ""],
   "customDns": ["194.242.2.2#dns.mullvad.net", "2a07:e340::2#dns.mullvad.net", "194.242.2.2", "1.1.1.1#-bad", "x#$(reboot)", "1.1.1.1#a;b", ""],
   "desktop": ["plasma", "gnome", "niri", "umbriel", "kde", "Plasma", ""],

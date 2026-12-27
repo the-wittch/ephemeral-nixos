@@ -2,6 +2,16 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.25.0
+
+### Added
+
+- The options ask which SSH agent to use: the desktop's own, Proton Pass, Bitwarden, 1Password, or one you run yourself. For unattended installs that's `SSH_AGENT` and `SSH_AGENT_SOCKET`, or `sshAgent` and `sshAgentSocket` in an `--answers` file. `PASS_SSH_AGENT` and `usePassSshAgent` still work.
+
+### Changed
+
+- New installs get config [v7.2.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+
 ## 3.24.0
 
 ### Changed

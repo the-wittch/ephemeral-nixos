@@ -184,12 +184,17 @@ ask_settings() {
       OPENSNITCH=true
       [[ ${os:-y} =~ ^[Nn] ]] && OPENSNITCH=false
     fi
-    if [[ -z ${PASS_SSH_AGENT:-} ]]; then
-      read -r -p "Proton Pass SSH agent at login? [y/N]: " pa
-      PASS_SSH_AGENT=false
-      [[ ${pa:-n} =~ ^[Yy] ]] && PASS_SSH_AGENT=true
+    old_ssh_agent
+    # without one there's no app to unlock an agent with
+    if [[ -z ${SSH_AGENT:-} && -z ${PASS_SSH_AGENT:-} && $INSTALL_DESKTOP != none ]]; then
+      info "SSH agent:"
+      ask_menu sshAgent "Choice"
+      SSH_AGENT=$REPLY
     fi
-    if [[ $PASS_SSH_AGENT == true && -z ${PASS_SSH_VAULT:-} ]]; then
+    if [[ ${SSH_AGENT:-} == custom && -z ${SSH_AGENT_SOCKET:-} ]]; then
+      read -r -p "The agent's socket, e.g. ~/.ssh/agent.sock: " SSH_AGENT_SOCKET
+    fi
+    if [[ ${SSH_AGENT:-} == proton-pass && -z ${PASS_SSH_VAULT:-} ]]; then
       read -r -p "Proton Pass vault with your SSH keys [Personal]: " PASS_SSH_VAULT
     fi
     if [[ -z ${ENCRYPTED_DNS:-} && -z ${CONTROLD_RESOLVER:-} ]]; then
@@ -272,7 +277,7 @@ else
   write_settings >settings.json
 fi
 info "settings, without the names and keys:"
-grep '^  ' settings.json | grep -vE '^  "(hostname|username|sshKeys|passSshVault|customDns)"'
+grep '^  ' settings.json | grep -vE '^  "(hostname|username|sshKeys|passSshVault|sshAgentSocket|customDns)"'
 [[ -z ${APPS// /} ]] || info "apps: $APPS"
 
 if [[ -n ${APPS// /} ]]; then

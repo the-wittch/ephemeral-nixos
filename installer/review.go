@@ -46,8 +46,14 @@ func (m model) reviewLines() []reviewLine {
 		if m.a.OpenSnitch && m.a.Desktop != "none" {
 			opts = append(opts, "OpenSnitch")
 		}
-		if m.a.PassAgent {
-			opts = append(opts, "Pass SSH agent ("+m.a.Vault+")")
+		switch m.a.reviewed().settled().SSHAgent {
+		case "":
+		case "proton-pass":
+			opts = append(opts, "Proton Pass SSH agent ("+m.a.Vault+")")
+		case "custom":
+			opts = append(opts, "SSH agent at "+m.a.AgentSocket)
+		default:
+			opts = append(opts, agentChoices()[choiceOf(agentChoices(), m.a.SSHAgent)].label+" SSH agent")
 		}
 		switch i := m.a.dnsChoice(); {
 		case m.a.DNS == "custom":
