@@ -8,6 +8,10 @@ Breaking changes are listed first in each release, with what to do about them. R
 
 - A passphrase or password pasted with the end of its line no longer gets a space at the end, which made it a different one from what you copied.
 
+### Changed
+
+- New installs get config [v6.11.1](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+
 ## 3.22.0
 
 ### Changed
