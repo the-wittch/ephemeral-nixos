@@ -200,6 +200,16 @@ validate_partlabels() {
     die "$others has partitions from an earlier Ephemeral Nix install, with the labels the new system boots by, so it could start the old one. Detach it while installing, or set ALLOW_SAME_PARTLABELS=1"
 }
 
+# disko leaves a LUKS header it finds alone. The wipe before it covers the partitions on the disk,
+# so after only the partition table was removed, the old header turns up at the start of the new
+# partition, and with the same passphrase the old system behind it.
+check_formatted() {
+  local old
+  old=$(ls -A "$1") || die "can't read $1"
+  [[ -z $old ]] ||
+    die "$1 still has files from an earlier install, so the disk wasn't formatted. Its partition table had been removed, but not what was on it. Trying again formats it"
+}
+
 # room for the 1G ESP and at least 8G for the system besides the swap file
 validate_swap_fits() {
   local disk=$1 swap size swap_bytes

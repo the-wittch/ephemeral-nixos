@@ -103,6 +103,7 @@ in
               nixos-install-tools
               btrfs-progs
               cryptsetup
+              gptfdisk
               # bsdtar, to read the secrets the boot loader puts in the initrd
               libarchive
             ];
@@ -171,9 +172,16 @@ in
               assert "sshKeys: a server needs at least one" in out, out
               assert installer.succeed("cat /run/ephemeral-install/pid") == before, "install.sh was started"
 
-          with subtest("an install that fails after partitioning leaves the disk open, and the next one closes it"):
+          with subtest("an install that fails after partitioning leaves the disk open"):
               installer.fail("ephemeral-install --answers ${answersFailing} >&2")
               installer.succeed("findmnt /mnt && test -e /dev/mapper/cryptroot && test -s /run/ephemeral-install.state")
+
+          with subtest("an earlier install left behind by a removed partition table is formatted, not taken over"):
+              installer.succeed("/etc/ephemeral-nixos/scripts/install.sh --teardown")
+              installer.succeed("sgdisk --zap-all /dev/vda && udevadm settle")
+              installer.fail("ephemeral-install --answers ${answersFile} >&2")
+              installer.succeed("grep -qF 'files from an earlier install' /tmp/ephemeral-install.log")
+              installer.succeed("findmnt /mnt/persist")
 
           def setup_mode():
               return installer.succeed("od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c").strip()

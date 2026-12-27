@@ -397,6 +397,7 @@ findmnt /mnt >/dev/null 2>&1 || die "/mnt is not mounted after disko"
 findmnt /mnt/persist >/dev/null 2>&1 || die "/mnt/persist is not mounted after disko"
 findmnt /mnt/boot >/dev/null 2>&1 || die "/mnt/boot is not mounted after disko"
 grep -q root-blank <<<"$(btrfs subvolume list /mnt)" || die "root-blank missing after disko"
+check_formatted /mnt/persist
 
 stage hardware
 if [[ -n $HARDWARE_CONFIG ]]; then

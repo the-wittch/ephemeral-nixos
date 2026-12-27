@@ -164,6 +164,11 @@ for swap in 0 16 0G 1M; do
 done
 expect "a layout other than plain us gets the passphrase warning" "[[ -z \$(warn_luks_layout us '') && \$(warn_luks_layout us dvorak) == *'us (dvorak)'* && \$(warn_luks_layout de '') == *\"'de'\"* ]]" succeeds
 
+mkdir -p "$work/fresh" "$work/old/etc"
+expect "an empty /persist after partitioning is accepted" "check_formatted $work/fresh" succeeds
+expect "files from an earlier install in /persist are refused" "check_formatted $work/old" fails
+expect "a /persist that can't be read is refused" "check_formatted $work/none" fails
+
 state=$work/state
 ours="STATE=$state; printf '/dev/vda\n' >$state"
 expect "teardown with nothing recorded does nothing" "STATE=$work/none FAKE_MNT=/dev/sdb1 teardown; [[ ! -s \$CALLS ]]" succeeds
