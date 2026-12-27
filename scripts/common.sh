@@ -95,6 +95,122 @@ fingerprint_reader() {
   return 1
 }
 
+# Reads what install.sh needs itself out of a settings file; the rest it only passes on.
+read_settings() {
+  local out
+  local -a got
+  # shellcheck disable=SC2016 # the ${...} are Nix's
+  out=$(S_FILE=$1 nix eval --impure --raw --expr '
+    let
+      settings = builtins.fromJSON (builtins.readFile (builtins.getEnv "S_FILE"));
+      show = v: if builtins.isString v then v else builtins.toJSON v;
+    in
+    builtins.concatStringsSep "\n" (map (k: show (settings.${k} or false)) [
+      "diskDevice" "username" "swapSize" "keyboardLayout" "keyboardVariant" "secureBoot" "server"
+    ])
+  ') || die "can't read the settings in $1"
+  mapfile -t got <<<"$out"
+  ((${#got[@]} == 7)) || die "a setting in $1 has a newline in it"
+  # shellcheck disable=SC2034 # install.sh's
+  {
+    DISK=${got[0]} INSTALL_USERNAME=${got[1]} SWAP_SIZE=${got[2]}
+    KEYBOARD_LAYOUT=${got[3]} KEYBOARD_VARIANT=${got[4]} SECURE_BOOT=${got[5]} SERVER=${got[6]}
+  }
+}
+
+# The answers given as variables: defaults for what wasn't asked, and nothing that the rest of
+# them rules out.
+settle_answers() {
+  INSTALL_HOSTNAME=${INSTALL_HOSTNAME:-nixos}
+  INSTALL_USERNAME=${INSTALL_USERNAME:-nixuser}
+  SWAP_SIZE=${SWAP_SIZE:-4G}
+  TIMEZONE=${TIMEZONE:-UTC}
+  EXTRAS=${EXTRAS:-false}
+  OPENSNITCH=${OPENSNITCH:-true}
+  PASS_SSH_AGENT=${PASS_SSH_AGENT:-false}
+  PASS_SSH_VAULT=${PASS_SSH_VAULT:-Personal}
+  CONTROLD_RESOLVER=${CONTROLD_RESOLVER:-}
+  ENCRYPTED_DNS=${ENCRYPTED_DNS:-none}
+  CUSTOM_DNS=${CUSTOM_DNS:-}
+  local b
+  for b in EXTRAS OPENSNITCH PASS_SSH_AGENT FINGERPRINT SECURE_BOOT SERVER; do
+    validate_bool "$b" "${!b}"
+  done
+  [[ $ENCRYPTED_DNS == custom ]] || CUSTOM_DNS=
+  [[ $SERVER == true ]] || SSH_KEYS=
+  if [[ $PROFILE == minimal ]]; then
+    EXTRAS=false
+    PASS_SSH_AGENT=false
+    CONTROLD_RESOLVER=
+    # shellcheck disable=SC2034 # install.sh's
+    APPS=
+  fi
+  if [[ -n $CONTROLD_RESOLVER && $ENCRYPTED_DNS != none ]]; then
+    die "pick one of Control D and ENCRYPTED_DNS=$ENCRYPTED_DNS; DNS can only go to one of them"
+  fi
+  LAPTOP=false
+  if has_battery; then
+    LAPTOP=true
+  fi
+}
+
+# settings.json from the answers given as variables. installer/install.go writes the same file for
+# the screens, and its tests compare the two.
+write_settings() {
+  # values go in through the environment, so nothing needs escaping
+  # shellcheck disable=SC2016 # the ${...} below is nix interpolation
+  S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
+    S_SWAP=$SWAP_SIZE S_TZ=$TIMEZONE S_DESKTOP=$INSTALL_DESKTOP S_NVIDIA=$NVIDIA_DRIVER \
+    S_KB=$KEYBOARD_LAYOUT S_KBV=$KEYBOARD_VARIANT S_LOCALE=$LOCALE S_LAPTOP=$LAPTOP S_FP=$FINGERPRINT S_EXTRAS=$EXTRAS \
+    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_CONTROLD=$CONTROLD_RESOLVER S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
+    S_SB=$SECURE_BOOT S_SERVER=$SERVER S_SSHKEYS=$SSH_KEYS \
+    nix eval --impure --raw --expr '
+      let
+        e = builtins.getEnv;
+        fields = [
+          [ "hostname" (e "S_HOSTNAME") ]
+          [ "username" (e "S_USERNAME") ]
+          [ "diskDevice" (e "S_DISK") ]
+          [ "swapSize" (e "S_SWAP") ]
+          [ "timeZone" (e "S_TZ") ]
+          [ "desktop" (e "S_DESKTOP") ]
+          [ "profile" (e "S_PROFILE") ]
+          [ "nvidia" (e "S_NVIDIA") ]
+          [ "keyboardLayout" (e "S_KB") ]
+          [ "keyboardVariant" (e "S_KBV") ]
+          [ "locale" (e "S_LOCALE") ]
+          [ "extras" (e "S_EXTRAS" == "true") ]
+          [ "laptop" (e "S_LAPTOP" == "true") ]
+          [ "fingerprint" (e "S_FP" == "true") ]
+          [ "useOpenSnitch" (e "S_OPENSNITCH" == "true") ]
+          [ "useControlD" (e "S_CONTROLD" != "") ]
+          [ "usePassSshAgent" (e "S_AGENT" == "true") ]
+        ]
+        ++ (if e "S_AGENT" == "true" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])
+        # only written when set, so the installer also works with a config release from before it
+        ++ (if e "S_DNS" != "none" then [ [ "encryptedDns" (e "S_DNS") ] ] else [ ])
+        ++ (
+          if e "S_DNS" == "custom" then
+            [ [ "customDns" (builtins.filter (s: builtins.isString s && s != "") (builtins.split " +" (e "S_CUSTOMDNS"))) ] ]
+          else
+            [ ]
+        )
+        ++ (if e "S_SB" == "true" then [ [ "secureBoot" true ] ] else [ ])
+        ++ (
+          if e "S_SERVER" == "true" then
+            [
+              [ "server" true ]
+              [ "sshKeys" (builtins.filter (k: builtins.isString k && k != "") (builtins.split "\n" (e "S_SSHKEYS"))) ]
+            ]
+          else
+            [ ]
+        );
+        line = f: "  ${builtins.toJSON (builtins.elemAt f 0)}: ${builtins.toJSON (builtins.elemAt f 1)}";
+      in
+      "{\n" + builtins.concatStringsSep ",\n" (map line fields) + "\n}\n"
+    '
+}
+
 is_block() { [[ -b $1 ]]; }
 
 validate_disk() {

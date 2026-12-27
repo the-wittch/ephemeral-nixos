@@ -11,6 +11,7 @@
   systemd,
   util-linux,
   mkpasswd,
+  nix,
   pciutils,
   networkmanager,
   kbd,
@@ -58,8 +59,11 @@ buildGoModule {
   ldflags = [ "-X main.version=v${version}" ];
   preCheck = ''
     export EPHEMERAL_CONTRACT=${contract} EPHEMERAL_VERDICTS=${verdicts} EPHEMERAL_TOKENS=${tokens}
+    # one test compares the settings.json install.sh writes, with nix and no store
+    export EPHEMERAL_SCRIPTS=${source}/scripts NIX_REMOTE=dummy:// NIX_CONFIG="experimental-features = nix-command"
   '';
   nativeBuildInputs = [ makeWrapper ];
+  nativeCheckInputs = [ nix ];
 
   postInstall = ''
     mkdir -p $out/share

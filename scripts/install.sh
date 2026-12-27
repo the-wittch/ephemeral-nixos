@@ -70,10 +70,18 @@ set_nix_config
 
 teardown
 
-INSTALL_HOSTNAME=${INSTALL_HOSTNAME:-nixos}
-INSTALL_USERNAME=${INSTALL_USERNAME:-nixuser}
-SWAP_SIZE=${SWAP_SIZE:-4G}
-TIMEZONE=${TIMEZONE:-UTC}
+# The screens and --answers hand over the settings in one file, under the config's names, and it
+# becomes settings.json as it is. Otherwise they come from the variables in docs/unattended.md,
+# and what those leave out is asked here. A new setting goes in the file only.
+SETTINGS_FILE=${SETTINGS_FILE:-}
+if [[ -n $SETTINGS_FILE ]]; then
+  SETTINGS_FILE=$(realpath "$SETTINGS_FILE")
+  read_settings "$SETTINGS_FILE"
+  CONTROLD_RESOLVER=${CONTROLD_RESOLVER:-}
+fi
+APPS=${APPS:-}
+APPS=${APPS//,/ }
+validate_apps "$APPS"
 FLAKE_ATTR=${FLAKE_ATTR:-nixos}
 PASSWORD_HASH=${PASSWORD_HASH:-}
 HARDWARE_CONFIG=${HARDWARE_CONFIG:-}
@@ -86,7 +94,7 @@ if [[ -z ${DISK:-} ]]; then
 fi
 
 validate_disk "$DISK"
-# the screens pass what they saw when the name was typed in; otherwise it's what's there now
+# the screens pass what they saw when it was picked; otherwise it's what's there now
 if [[ -z ${DISK_ID:-} ]]; then
   DISK_ID=$(disk_identity "$DISK") || die "can't tell $DISK from another disk plugged in later"
 fi
@@ -127,129 +135,106 @@ ask_menu() {
   die "$answer isn't one of the choices"
 }
 
-if [[ -z ${INSTALL_DESKTOP:-} ]]; then
-  echo
-  info "desktop environment:"
-  ask_menu desktop "Choice"
-  INSTALL_DESKTOP=$REPLY
-fi
-
-if [[ -z ${NVIDIA_DRIVER:-} ]]; then
-  if gpu=$(nvidia_gpu); then
+ask_settings() {
+  if [[ -z ${INSTALL_DESKTOP:-} ]]; then
     echo
-    info "found: $gpu"
-    ask_menu nvidia "Install NVIDIA drivers?"
-    NVIDIA_DRIVER=$REPLY
-  else
-    NVIDIA_DRIVER=none
+    info "desktop environment:"
+    ask_menu desktop "Choice"
+    INSTALL_DESKTOP=$REPLY
   fi
-fi
 
-if [[ -z ${KEYBOARD_LAYOUT:-} ]]; then
-  read -r -p "Keyboard layout [us]: " KEYBOARD_LAYOUT
-  KEYBOARD_LAYOUT=${KEYBOARD_LAYOUT:-us}
-  read -r -p "Keyboard variant (empty for the default): " KEYBOARD_VARIANT
-fi
-KEYBOARD_VARIANT=${KEYBOARD_VARIANT:-}
-warn_luks_layout "$KEYBOARD_LAYOUT" "$KEYBOARD_VARIANT"
-if [[ -z ${LOCALE:-} ]]; then
-  read -r -p "Language [en_US.UTF-8]: " LOCALE
-  LOCALE=${LOCALE:-en_US.UTF-8}
-fi
+  if [[ -z ${NVIDIA_DRIVER:-} ]]; then
+    if gpu=$(nvidia_gpu); then
+      echo
+      info "found: $gpu"
+      ask_menu nvidia "Install NVIDIA drivers?"
+      NVIDIA_DRIVER=$REPLY
+    else
+      NVIDIA_DRIVER=none
+    fi
+  fi
 
-if [[ -z ${PROFILE:-} ]]; then
-  echo
-  info "what to install:"
-  ask_menu profile "Choice"
-  PROFILE=$REPLY
-fi
+  if [[ -z ${KEYBOARD_LAYOUT:-} ]]; then
+    read -r -p "Keyboard layout [us]: " KEYBOARD_LAYOUT
+    KEYBOARD_LAYOUT=${KEYBOARD_LAYOUT:-us}
+    read -r -p "Keyboard variant (empty for the default): " KEYBOARD_VARIANT
+  fi
+  KEYBOARD_VARIANT=${KEYBOARD_VARIANT:-}
+  warn_luks_layout "$KEYBOARD_LAYOUT" "$KEYBOARD_VARIANT"
+  if [[ -z ${LOCALE:-} ]]; then
+    read -r -p "Language [en_US.UTF-8]: " LOCALE
+    LOCALE=${LOCALE:-en_US.UTF-8}
+  fi
 
-if [[ $PROFILE == full ]]; then
-  if [[ -z ${EXTRAS:-} ]]; then
-    read -r -p "Install extra shell tools (atuin, fzf, bat, fastfetch, comma and more)? [y/N]: " ex
-    EXTRAS=false
-    [[ ${ex:-n} =~ ^[Yy] ]] && EXTRAS=true
+  if [[ -z ${PROFILE:-} ]]; then
+    echo
+    info "what to install:"
+    ask_menu profile "Choice"
+    PROFILE=$REPLY
   fi
-  # its questions pop up on the desktop, so without one the config leaves it off
-  if [[ -z ${OPENSNITCH:-} && $INSTALL_DESKTOP != none ]]; then
-    read -r -p "OpenSnitch: ask before programs connect out? [Y/n]: " os
-    OPENSNITCH=true
-    [[ ${os:-y} =~ ^[Nn] ]] && OPENSNITCH=false
-  fi
-  if [[ -z ${PASS_SSH_AGENT:-} ]]; then
-    read -r -p "Proton Pass SSH agent at login? [y/N]: " pa
-    PASS_SSH_AGENT=false
-    [[ ${pa:-n} =~ ^[Yy] ]] && PASS_SSH_AGENT=true
-  fi
-  if [[ $PASS_SSH_AGENT == true && -z ${PASS_SSH_VAULT:-} ]]; then
-    read -r -p "Proton Pass vault with your SSH keys [Personal]: " PASS_SSH_VAULT
-  fi
-  if [[ -z ${ENCRYPTED_DNS:-} ]]; then
-    info "DNS:"
-    ask_menu encryptedDns "Choice"
-    ENCRYPTED_DNS=$REPLY
-  fi
-  if [[ ${ENCRYPTED_DNS:-} == custom && -z ${CUSTOM_DNS:-} ]]; then
-    read -r -p "Servers as address#name, separated by spaces: " CUSTOM_DNS
-  fi
-  if [[ -z ${CONTROLD_RESOLVER+x} && ${ENCRYPTED_DNS:-none} == none ]]; then
-    read -r -p "Control D resolver id (empty for none): " CONTROLD_RESOLVER
-  fi
-fi
-EXTRAS=${EXTRAS:-false}
-OPENSNITCH=${OPENSNITCH:-true}
-PASS_SSH_AGENT=${PASS_SSH_AGENT:-false}
-PASS_SSH_VAULT=${PASS_SSH_VAULT:-Personal}
-CONTROLD_RESOLVER=${CONTROLD_RESOLVER:-}
-ENCRYPTED_DNS=${ENCRYPTED_DNS:-none}
-CUSTOM_DNS=${CUSTOM_DNS:-}
-APPS=${APPS:-}
-APPS=${APPS//,/ }
-validate_apps "$APPS"
-validate_bool EXTRAS "$EXTRAS"
-validate_bool OPENSNITCH "$OPENSNITCH"
-validate_bool PASS_SSH_AGENT "$PASS_SSH_AGENT"
-[[ $ENCRYPTED_DNS == custom ]] || CUSTOM_DNS=
-if [[ $PROFILE == minimal ]]; then
-  EXTRAS=false
-  PASS_SSH_AGENT=false
-  CONTROLD_RESOLVER=
-  APPS=
-fi
-if [[ -n $CONTROLD_RESOLVER && $ENCRYPTED_DNS != none ]]; then
-  die "pick one of Control D and ENCRYPTED_DNS=$ENCRYPTED_DNS; DNS can only go to one of them"
-fi
 
-LAPTOP=false
-has_battery && LAPTOP=true
-if [[ -z ${FINGERPRINT:-} ]]; then
-  FINGERPRINT=false
-  if reader=$(fingerprint_reader); then
-    read -r -p "Fingerprint reader found: $reader. Use it for login and sudo? [Y/n]: " fp
-    [[ ${fp:-y} =~ ^[Yy] ]] && FINGERPRINT=true
+  if [[ $PROFILE == full ]]; then
+    if [[ -z ${EXTRAS:-} ]]; then
+      read -r -p "Install extra shell tools (atuin, fzf, bat, fastfetch, comma and more)? [y/N]: " ex
+      EXTRAS=false
+      [[ ${ex:-n} =~ ^[Yy] ]] && EXTRAS=true
+    fi
+    # its questions pop up on the desktop, so without one the config leaves it off
+    if [[ -z ${OPENSNITCH:-} && $INSTALL_DESKTOP != none ]]; then
+      read -r -p "OpenSnitch: ask before programs connect out? [Y/n]: " os
+      OPENSNITCH=true
+      [[ ${os:-y} =~ ^[Nn] ]] && OPENSNITCH=false
+    fi
+    if [[ -z ${PASS_SSH_AGENT:-} ]]; then
+      read -r -p "Proton Pass SSH agent at login? [y/N]: " pa
+      PASS_SSH_AGENT=false
+      [[ ${pa:-n} =~ ^[Yy] ]] && PASS_SSH_AGENT=true
+    fi
+    if [[ $PASS_SSH_AGENT == true && -z ${PASS_SSH_VAULT:-} ]]; then
+      read -r -p "Proton Pass vault with your SSH keys [Personal]: " PASS_SSH_VAULT
+    fi
+    if [[ -z ${ENCRYPTED_DNS:-} ]]; then
+      info "DNS:"
+      ask_menu encryptedDns "Choice"
+      ENCRYPTED_DNS=$REPLY
+    fi
+    if [[ ${ENCRYPTED_DNS:-} == custom && -z ${CUSTOM_DNS:-} ]]; then
+      read -r -p "Servers as address#name, separated by spaces: " CUSTOM_DNS
+    fi
+    if [[ -z ${CONTROLD_RESOLVER+x} && ${ENCRYPTED_DNS:-none} == none ]]; then
+      read -r -p "Control D resolver id (empty for none): " CONTROLD_RESOLVER
+    fi
   fi
-fi
-validate_bool FINGERPRINT "$FINGERPRINT"
-if [[ -z ${SECURE_BOOT:-} ]]; then
-  read -r -p "Secure Boot with keys made on this machine? [y/N]: " sb
-  SECURE_BOOT=false
-  [[ ${sb:-n} =~ ^[Yy] ]] && SECURE_BOOT=true
-fi
-validate_bool SECURE_BOOT "$SECURE_BOOT"
-if [[ -z ${SERVER:-} ]]; then
-  SERVER=false
-  if [[ $INSTALL_DESKTOP == none ]]; then
-    SERVER=true
-  else
-    read -r -p "A server: SSH with keys only, no sleep, the disk unlocked over SSH after a reboot? [y/N]: " sv
-    [[ ${sv:-n} =~ ^[Yy] ]] && SERVER=true
+  if [[ -z ${FINGERPRINT:-} ]]; then
+    FINGERPRINT=false
+    if reader=$(fingerprint_reader); then
+      read -r -p "Fingerprint reader found: $reader. Use it for login and sudo? [Y/n]: " fp
+      [[ ${fp:-y} =~ ^[Yy] ]] && FINGERPRINT=true
+    fi
   fi
+  if [[ -z ${SECURE_BOOT:-} ]]; then
+    read -r -p "Secure Boot with keys made on this machine? [y/N]: " sb
+    SECURE_BOOT=false
+    [[ ${sb:-n} =~ ^[Yy] ]] && SECURE_BOOT=true
+  fi
+  if [[ -z ${SERVER:-} ]]; then
+    SERVER=false
+    if [[ $INSTALL_DESKTOP == none ]]; then
+      SERVER=true
+    else
+      read -r -p "A server: SSH with keys only, no sleep, the disk unlocked over SSH after a reboot? [y/N]: " sv
+      [[ ${sv:-n} =~ ^[Yy] ]] && SERVER=true
+    fi
+  fi
+  if [[ $SERVER == true && -z ${SSH_KEYS:-} ]]; then
+    read -r -p "SSH public key that may log in (ssh-ed25519 AAAA… you@laptop): " SSH_KEYS
+  fi
+}
+
+if [[ -z $SETTINGS_FILE ]]; then
+  ask_settings
+  settle_answers
 fi
-validate_bool SERVER "$SERVER"
-if [[ $SERVER == true && -z ${SSH_KEYS:-} ]]; then
-  read -r -p "SSH public key that may log in (ssh-ed25519 AAAA… you@laptop): " SSH_KEYS
-fi
-[[ $SERVER == true ]] || SSH_KEYS=
 SETUP_MODE_BEFORE=false
 setup_mode && SETUP_MODE_BEFORE=true
 validate_flake_attr "$FLAKE_ATTR"
@@ -272,8 +257,6 @@ if [[ -n $HARDWARE_CONFIG ]]; then
 fi
 validate_swap_fits "$DISK" "$SWAP_SIZE"
 validate_partlabels "$DISK"
-info "desktop=$INSTALL_DESKTOP profile=$PROFILE nvidia=$NVIDIA_DRIVER keyboard=$KEYBOARD_LAYOUT${KEYBOARD_VARIANT:+($KEYBOARD_VARIANT)} locale=$LOCALE extras=$EXTRAS laptop=$LAPTOP fingerprint=$FINGERPRINT${APPS:+ apps=$APPS}"
-info "opensnitch=$OPENSNITCH pass-ssh-agent=$PASS_SSH_AGENT${CONTROLD_RESOLVER:+ controld=on} dns=$ENCRYPTED_DNS secure-boot=$SECURE_BOOT server=$SERVER"
 
 STAGE=$(mktemp -d /tmp/nixos-flake-stage.XXXXXX)
 info "staging flake at $STAGE"
@@ -284,58 +267,14 @@ cp --no-preserve=mode "$FLAKE_ROOT/hardware-configuration.example.nix" "$STAGE/h
 
 cd "$STAGE"
 
-# values go in through the environment, so nothing needs escaping
-# shellcheck disable=SC2016 # the ${...} below is nix interpolation
-S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
-  S_SWAP=$SWAP_SIZE S_TZ=$TIMEZONE S_DESKTOP=$INSTALL_DESKTOP S_NVIDIA=$NVIDIA_DRIVER \
-  S_KB=$KEYBOARD_LAYOUT S_KBV=$KEYBOARD_VARIANT S_LOCALE=$LOCALE S_LAPTOP=$LAPTOP S_FP=$FINGERPRINT S_EXTRAS=$EXTRAS \
-  S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_CONTROLD=$CONTROLD_RESOLVER S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
-  S_SB=$SECURE_BOOT S_SERVER=$SERVER S_SSHKEYS=$SSH_KEYS \
-  nix eval --impure --raw --expr '
-    let
-      e = builtins.getEnv;
-      fields = [
-        [ "hostname" (e "S_HOSTNAME") ]
-        [ "username" (e "S_USERNAME") ]
-        [ "diskDevice" (e "S_DISK") ]
-        [ "swapSize" (e "S_SWAP") ]
-        [ "timeZone" (e "S_TZ") ]
-        [ "desktop" (e "S_DESKTOP") ]
-        [ "profile" (e "S_PROFILE") ]
-        [ "nvidia" (e "S_NVIDIA") ]
-        [ "keyboardLayout" (e "S_KB") ]
-        [ "keyboardVariant" (e "S_KBV") ]
-        [ "locale" (e "S_LOCALE") ]
-        [ "extras" (e "S_EXTRAS" == "true") ]
-        [ "laptop" (e "S_LAPTOP" == "true") ]
-        [ "fingerprint" (e "S_FP" == "true") ]
-        [ "useOpenSnitch" (e "S_OPENSNITCH" == "true") ]
-        [ "useControlD" (e "S_CONTROLD" != "") ]
-        [ "usePassSshAgent" (e "S_AGENT" == "true") ]
-      ]
-      ++ (if e "S_AGENT" == "true" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])
-      # only written when set, so the installer also works with a config release from before it
-      ++ (if e "S_DNS" != "none" then [ [ "encryptedDns" (e "S_DNS") ] ] else [ ])
-      ++ (
-        if e "S_DNS" == "custom" then
-          [ [ "customDns" (builtins.filter (s: builtins.isString s && s != "") (builtins.split " +" (e "S_CUSTOMDNS"))) ] ]
-        else
-          [ ]
-      )
-      ++ (if e "S_SB" == "true" then [ [ "secureBoot" true ] ] else [ ])
-      ++ (
-        if e "S_SERVER" == "true" then
-          [
-            [ "server" true ]
-            [ "sshKeys" (builtins.filter (k: builtins.isString k && k != "") (builtins.split "\n" (e "S_SSHKEYS"))) ]
-          ]
-        else
-          [ ]
-      );
-      line = f: "  ${builtins.toJSON (builtins.elemAt f 0)}: ${builtins.toJSON (builtins.elemAt f 1)}";
-    in
-    "{\n" + builtins.concatStringsSep ",\n" (map line fields) + "\n}\n"
-  ' >settings.json
+if [[ -n $SETTINGS_FILE ]]; then
+  cat "$SETTINGS_FILE" >settings.json
+else
+  write_settings >settings.json
+fi
+info "settings, without the names and keys:"
+grep '^  ' settings.json | grep -vE '^  "(hostname|username|sshKeys|passSshVault|customDns)"'
+[[ -z ${APPS// /} ]] || info "apps: $APPS"
 
 if [[ -n ${APPS// /} ]]; then
   # shellcheck disable=SC2086 # one app per word

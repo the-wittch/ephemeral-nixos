@@ -72,9 +72,9 @@ in
             initrdKey.boot
           ]
         )
-        # what install.sh writes into settings.json, and what --answers reads as settings
-        ++ map (key: "install.sh writes ${key}, which the config has no setting for") (
-          lib.subtractLists settings (captures "\\[ \"([a-zA-Z]+)\" " installSh)
+        # what goes into settings.json, from the variables and from the screens
+        ++ map (key: "common.sh writes ${key}, which the config has no setting for") (
+          lib.subtractLists settings (captures "\\[ \"([a-zA-Z]+)\" " commonSh)
         )
         ++ map (key: "--answers reads ${key} as a setting, which the config doesn't have") (
           lib.subtractLists (
@@ -88,7 +88,7 @@ in
               "hardwareConfig"
               "confirmDisk"
             ]
-          ) (captures "json:\"([a-zA-Z]+)\"" (builtins.readFile ../../installer/install.go))
+          ) (captures "json:\"([a-zA-Z]+)[\",]" (builtins.readFile ../../installer/install.go))
         );
     in
     {

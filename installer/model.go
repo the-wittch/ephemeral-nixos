@@ -211,9 +211,9 @@ func newModel(cfg config) model {
 	// room for four servers, IPv4 and IPv6 for two providers
 	m.customDNSIn.CharLimit = 256
 	m.machineIn = []textinput.Model{
-		newInput(m.a.Hostname, "nixos"),
-		newInput(m.a.Username, "nixuser"),
-		newInput(m.a.Swap, "4G"),
+		newInput(m.a.Hostname, m.a.Hostname),
+		newInput(m.a.Username, m.a.Username),
+		newInput(m.a.Swap, m.a.Swap),
 	}
 	m.appQuery = newInput("", "name or what it does")
 	m.appQuery.Width = 18

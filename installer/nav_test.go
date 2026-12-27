@@ -555,7 +555,7 @@ func TestSecureBootIsOfferedLast(t *testing.T) {
 	if !m.a.SecureBoot {
 		t.Fatal("space didn't tick Secure Boot")
 	}
-	if !slices.Contains(m.a.env(), "SECURE_BOOT=true") {
+	if b, err := m.a.settled().settings.json(); err != nil || !strings.Contains(string(b), `"secureBoot": true`) {
 		t.Error("install.sh isn't told about Secure Boot")
 	}
 	for mode, want := range map[bool]string{false: "isn't in Setup Mode", true: "put in the firmware now"} {
@@ -1049,16 +1049,13 @@ func TestPassphraseScreenNamesTheLayout(t *testing.T) {
 func TestSmallInstallLeavesTheOptionsOut(t *testing.T) {
 	a := defaultAnswers()
 	a.SecureBoot, a.Fingerprint, a.DNS = true, true, "quad9"
-	a.Profile = "full"
-	if env := a.reviewed().env(); !slices.Contains(env, "SECURE_BOOT=true") || !slices.Contains(env, "ENCRYPTED_DNS=quad9") {
-		t.Error("the full install lost its options")
+	a.Extras, a.PassAgent, a.Apps = true, true, []string{"zed"}
+	if got := a.reviewed().settled(); !got.SecureBoot || !got.Fingerprint || got.DNS != "quad9" || !got.Extras || !got.PassAgent || len(got.Apps) != 1 {
+		t.Errorf("the full install lost its options: %+v", got)
 	}
 	a.Profile = "minimal"
-	env := a.reviewed().env()
-	for _, want := range []string{"SECURE_BOOT=false", "FINGERPRINT=false", "ENCRYPTED_DNS=none"} {
-		if !slices.Contains(env, want) {
-			t.Errorf("the small install should send %s", want)
-		}
+	if got := a.reviewed().settled(); got.SecureBoot || got.Fingerprint || got.DNS != "" || got.Extras || got.PassAgent || got.Vault != "" || len(got.Apps) != 0 {
+		t.Errorf("the small install kept some: %+v", got)
 	}
 }
 
