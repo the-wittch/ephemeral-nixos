@@ -94,7 +94,7 @@ func main() {
 
 	// Bubble Tea writes every key press to the file this names, the passphrase included
 	os.Unsetenv("TEA_TRACE")
-	final, err := tea.NewProgram(newModel(cfg), tea.WithColorProfile(profile)).Run()
+	final, err := tea.NewProgram(newModel(cfg), tea.WithColorProfile(profile), tea.WithOutput(screenOutput())).Run()
 	if err != nil {
 		uiLog.Printf("the screens stopped: %v", err)
 		fmt.Fprintf(os.Stderr, "error: %v\nDetails are in %s.\n", err, logPath)
