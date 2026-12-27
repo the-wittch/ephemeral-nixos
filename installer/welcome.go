@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -32,11 +33,17 @@ func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch cur {
 		case 0:
 			if m.isOnline == nil || !*m.isOnline {
-				m.note = "Connect to the internet first. The install downloads the system."
+				_, m.note = offlineReason(m.offline, time.Now())
 				return m, nil
 			}
 			if !m.uefi {
 				m.note = "This computer started in legacy BIOS mode. Restart it in UEFI mode to install."
+				return m, nil
+			}
+			// left mounted by an install that ended after its screens were closed, the disk to install
+			// on would be listed as in use
+			if err := teardown(m.cfg); err != nil {
+				m.note = "Couldn't close what the last try left open: " + err.Error()
 				return m, nil
 			}
 			// the list builds the config, so only once an install is under way
@@ -55,7 +62,7 @@ func (m model) keyWelcome(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) viewWelcome(w int) ([]string, string) {
 	var out []string
 	out = append(out, strings.Split(renderWord(m.spinFrame, m.age(), m.cfg.effects), "\n")...)
-	out = append(out, sSub.Render("NixOS on an encrypted disk, with a root that's wiped on every boot"), "")
+	out = append(out, sSub.Render("NixOS on an encrypted disk, with a fresh root at every boot"), "")
 
 	var status string
 	switch {
@@ -64,7 +71,8 @@ func (m model) viewWelcome(w int) ([]string, string) {
 	case *m.isOnline:
 		status = sGreen.Render(g.dot) + sText.Render(" Online")
 	default:
-		status = sYellow.Render(g.dot) + sText.Render(" Not connected. Connect to Wi-Fi or plug in a cable.")
+		why, _ := offlineReason(m.offline, time.Now())
+		status = sYellow.Render(g.dot) + sText.Render(" "+why)
 	}
 	var vers []string
 	if m.cfg.version != "" {
@@ -82,7 +90,12 @@ func (m model) viewWelcome(w int) ([]string, string) {
 		facts = append(facts, g.warn+" not UEFI")
 	}
 	if m.memGiB > 0 {
-		facts = append(facts, g.dot+" "+strconv.Itoa(m.memGiB)+" GiB memory")
+		mem := strconv.Itoa(m.memGiB) + " GiB memory"
+		if m.memGiB < minMemoryGiB {
+			facts = append(facts, g.warn+" "+mem+"; under "+strconv.Itoa(minMemoryGiB)+" may run out")
+		} else {
+			facts = append(facts, g.dot+" "+mem)
+		}
 	}
 	out = append(out, sDim.Render(strings.Join(facts, "   ")), "")
 

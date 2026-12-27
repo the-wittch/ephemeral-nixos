@@ -51,48 +51,56 @@ var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]|\r`)
 
 func cleanLine(s string) string { return printable(ansiRe.ReplaceAllString(s, "")) }
 
-// The answers, keyed like settings.json, plus what install.sh takes besides it.
-// --answers reads them from a file; the screens fill them in.
-type answers struct {
+// The settings.json the install starts with, under the config's names and in the order they're
+// written. install.sh takes the file as it is, so a new setting is a field here and its question.
+type settings struct {
+	Hostname    string   `json:"hostname"`
+	Username    string   `json:"username"`
 	Disk        string   `json:"diskDevice"`
+	Swap        string   `json:"swapSize"`
+	Timezone    string   `json:"timeZone"`
 	Desktop     string   `json:"desktop"`
+	Profile     string   `json:"profile"`
 	Nvidia      string   `json:"nvidia"`
 	Layout      string   `json:"keyboardLayout"`
 	Variant     string   `json:"keyboardVariant"`
 	Locale      string   `json:"locale"`
-	Timezone    string   `json:"timeZone"`
-	Profile     string   `json:"profile"`
 	Extras      bool     `json:"extras"`
-	OpenSnitch  bool     `json:"useOpenSnitch"`
-	PassAgent   bool     `json:"usePassSshAgent"`
-	Vault       string   `json:"passSshVault"`
-	ControlD    bool     `json:"-"`
-	ControlDID  string   `json:"controldResolver"`
-	DNS         string   `json:"encryptedDns"`
-	CustomDNS   []string `json:"customDns"`
+	Laptop      bool     `json:"laptop"`
 	Fingerprint bool     `json:"fingerprint"`
-	SecureBoot  bool     `json:"secureBoot"`
-	Server      bool     `json:"server"`
-	SSHKeys     []string `json:"sshKeys"`
-	Apps        []string `json:"apps"`
-	Hostname    string   `json:"hostname"`
-	Username    string   `json:"username"`
-	Swap        string   `json:"swapSize"`
-	Passphrase  string   `json:"passphrase"`
-	Password    string   `json:"password"`
-	Hardware    string   `json:"hardwareConfig"`
+	OpenSnitch  bool     `json:"useOpenSnitch"`
+	ControlD    bool     `json:"useControlD"`
+	PassAgent   bool     `json:"usePassSshAgent"`
+	Vault       string   `json:"passSshVault,omitempty"`
+	DNS         string   `json:"encryptedDns,omitempty"`
+	CustomDNS   []string `json:"customDns,omitempty"`
+	SecureBoot  bool     `json:"secureBoot,omitempty"`
+	Server      bool     `json:"server,omitempty"`
+	SSHKeys     []string `json:"sshKeys,omitempty"`
+}
+
+// The settings, and what install.sh takes besides them. --answers reads them from a file; the
+// screens fill them in.
+type answers struct {
+	settings
+	// goes in a file of its own, not in settings.json
+	ControlDID string   `json:"controldResolver"`
+	Apps       []string `json:"apps"`
+	Passphrase string   `json:"passphrase"`
+	Password   string   `json:"password"`
+	Hardware   string   `json:"hardwareConfig"`
 	// --answers has to name the disk again, as the screens make you type it
 	ConfirmDisk string `json:"confirmDisk"`
-	// what the disk was when its name was typed in, so install.sh can tell if it's changed since
+	// what the disk was when it was picked, so install.sh can tell if it's changed since
 	DiskID string `json:"-"`
 }
 
 func defaultAnswers() answers {
-	return answers{
+	return answers{settings: settings{
 		Desktop: "umbriel", Nvidia: "none", Layout: "us", Locale: "en_US.UTF-8", Timezone: "UTC",
 		Profile: "full", OpenSnitch: true, Vault: "Personal", DNS: "none",
 		Hostname: "nixos", Username: "nixuser", Swap: "4G",
-	}
+	}}
 }
 
 func readAnswers(path string) (answers, error) {
@@ -111,27 +119,25 @@ func readAnswers(path string) (answers, error) {
 	if err := json.Unmarshal(b, &a); err != nil {
 		return a, fmt.Errorf("%s: %w", path, err)
 	}
+	// laptop and useControlD may be there, as in a settings.json, but they follow from the machine
+	// and from controldResolver
 	a.ControlD = a.ControlDID != ""
 	return a, a.check()
 }
-
-// install.sh works these out itself, so a file made from a settings.json can keep them
-var derivedKeys = map[string]bool{"laptop": true, "useControlD": true}
 
 // A misspelled key, such as useOpenSnitch or secureBoot, would otherwise leave its setting at
 // the default without a word.
 func checkAnswerKeys(fields map[string]json.RawMessage) error {
 	taken := map[string]bool{}
-	t := reflect.TypeFor[answers]()
-	for i := range t.NumField() {
-		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[answers]()) {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
 			taken[name] = true
 		}
 	}
 	var errs []error
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		switch {
-		case taken[key], derivedKeys[key]:
+		case taken[key]:
 		case rules.settings[key]:
 			errs = append(errs, fmt.Errorf("%s isn't set by the installer; put it in settings.json after the install", key))
 		default:
@@ -212,45 +218,72 @@ func inheritedEnv() []string {
 	return out
 }
 
-func (a answers) env() []string {
-	vault := a.Vault
+// The answers as the review shows them: for the small install it leaves out the options, so what
+// was ticked under Full before going back isn't sent either.
+func (a answers) reviewed() answers {
+	if a.Profile == "minimal" {
+		a.SecureBoot, a.Fingerprint = false, false
+		a.DNS, a.CustomDNS = "none", nil
+	}
+	return a
+}
+
+// The answers without what the rest of them rules out, and with what the machine decides.
+func (a answers) settled() answers {
+	full := a.Profile == "full"
+	a.Laptop = hasBattery()
+	a.Extras = a.Extras && full
+	a.PassAgent = a.PassAgent && full
+	a.ControlD = a.ControlD && full
+	if !full {
+		a.Apps = nil
+	}
 	if !a.PassAgent {
-		vault = "Personal"
+		a.Vault = ""
 	}
-	controld := ""
-	if a.ControlD {
-		controld = a.ControlDID
+	if !a.ControlD {
+		a.ControlDID = ""
 	}
-	var keys []string
-	if a.Server {
-		keys = a.SSHKeys
+	if a.DNS != "custom" {
+		a.CustomDNS = nil
 	}
+	if a.DNS == "none" {
+		a.DNS = ""
+	}
+	if !a.Server {
+		a.SSHKeys = nil
+	}
+	return a
+}
+
+// settings.json, one setting on a line
+func (s settings) json() ([]byte, error) {
+	var lines []string
+	v := reflect.ValueOf(s)
+	for i := range v.NumField() {
+		name, opt, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		if opt == "omitempty" && v.Field(i).IsZero() {
+			continue
+		}
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		// a key's comment can have <alice@laptop> in it
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v.Field(i).Interface()); err != nil {
+			return nil, err
+		}
+		lines = append(lines, fmt.Sprintf("  %q: %s", name, strings.TrimSpace(b.String())))
+	}
+	return []byte("{\n" + strings.Join(lines, ",\n") + "\n}\n"), nil
+}
+
+// what install.sh takes besides the settings, for answers that are settled
+func (a answers) env(settingsFile string) []string {
 	env := append(inheritedEnv(),
-		"DISK="+a.Disk,
+		"SETTINGS_FILE="+settingsFile,
 		"CONFIRM=YES",
-		"INSTALL_HOSTNAME="+a.Hostname,
-		"INSTALL_USERNAME="+a.Username,
-		"INSTALL_DESKTOP="+a.Desktop,
-		"NVIDIA_DRIVER="+a.Nvidia,
-		"KEYBOARD_LAYOUT="+a.Layout,
-		"KEYBOARD_VARIANT="+a.Variant,
-		"LOCALE="+a.Locale,
-		"TIMEZONE="+a.Timezone,
-		"PROFILE="+a.Profile,
-		"EXTRAS="+boolStr(a.Extras && a.Profile == "full"),
-		"OPENSNITCH="+boolStr(a.OpenSnitch),
-		"PASS_SSH_AGENT="+boolStr(a.PassAgent && a.Profile == "full"),
-		"PASS_SSH_VAULT="+vault,
-		"CONTROLD_RESOLVER="+controld,
-		"ENCRYPTED_DNS="+a.DNS,
-		"CUSTOM_DNS="+strings.Join(a.CustomDNS, " "),
+		"CONTROLD_RESOLVER="+a.ControlDID,
 		"APPS="+strings.Join(a.Apps, " "),
-		"FINGERPRINT="+boolStr(a.Fingerprint),
-		"SECURE_BOOT="+boolStr(a.SecureBoot),
-		"SERVER="+boolStr(a.Server),
-		// a key's comment can have spaces in it
-		"SSH_KEYS="+strings.Join(keys, "\n"),
-		"SWAP_SIZE="+a.Swap,
 		"FLAKE_ATTR=nixos",
 	)
 	if a.Hardware != "" {
@@ -260,13 +293,6 @@ func (a answers) env() []string {
 		env = append(env, "DISK_ID="+a.DiskID)
 	}
 	return env
-}
-
-func boolStr(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
 }
 
 func hashPassword(pw string) (string, error) {
@@ -292,27 +318,32 @@ func newRunDir(dryRun bool) runDir {
 	return runDir{dir, filepath.Join(dir, "output"), filepath.Join(dir, "status"), filepath.Join(dir, "pid")}
 }
 
-func (r runDir) running() bool {
-	if _, err := os.Stat(r.status); err == nil {
-		return false
-	}
+// The wrapper started a session of its own, so its group is it and everything it started: an
+// install whose wrapper was killed is still going.
+func (r runDir) alive() bool {
 	pid, err := strconv.Atoi(readTrim(r.pid))
 	if err != nil || pid <= 0 {
 		return false
 	}
-	return syscall.Kill(pid, 0) == nil
+	return syscall.Kill(pid, 0) == nil || syscall.Kill(-pid, 0) == nil
 }
 
-// started, gone, and never wrote its status: killed, or out of memory
-func (r runDir) died() bool {
-	if _, err := os.Stat(r.pid); err != nil {
-		return false
-	}
-	if _, err := os.Stat(r.status); err == nil {
-		return false
-	}
-	return !r.running()
+func (r runDir) running() bool {
+	_, done := r.finished()
+	return !done && r.alive()
 }
+
+// started, gone, and never wrote its status: killed, or out of memory or space
+func (r runDir) died() bool {
+	if readTrim(r.pid) == "" || r.alive() {
+		return false
+	}
+	// after alive, since the status is the last thing it writes
+	_, done := r.finished()
+	return !done
+}
+
+var errDied = errors.New("install.sh stopped without saying how it went; it was killed, or ran out of memory or space")
 
 func (r runDir) finished() (code int, done bool) {
 	s := readTrim(r.status)
@@ -332,6 +363,10 @@ func (r runDir) finished() (code int, done bool) {
 // so nothing it runs can read them, and a question it asks by mistake ends the install instead of
 // taking the passphrase as the answer.
 func launch(cfg config, r runDir, a answers) error {
+	// another copy of the screens may have started one since this one opened
+	if r.running() {
+		return errors.New("an install is already running; start ephemeral-install without --answers to see it")
+	}
 	if err := os.RemoveAll(r.dir); err != nil {
 		return err
 	}
@@ -367,7 +402,16 @@ func launch(cfg config, r runDir, a answers) error {
 
 	cmd := exec.Command("sh", "-c", `"$0"; echo "$?" > "$1"`, script, r.status)
 	cmd.Dir = "/"
-	cmd.Env = a.env()
+	a = a.settled()
+	settingsFile := filepath.Join(r.dir, "settings.json")
+	b, err := a.settings.json()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(settingsFile, b, 0o600); err != nil {
+		return err
+	}
+	cmd.Env = a.env(settingsFile)
 	if cfg.dryRun {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("DRY_RUN_PAUSE=%.3f", dryRunPause.Seconds()))
 	}
@@ -417,10 +461,7 @@ func (f *follower) next() []string {
 	return lines
 }
 
-func headlessReady(r runDir, a answers) error {
-	if r.running() {
-		return errors.New("an install is already running; ephemeral-install without --answers shows it")
-	}
+func headlessReady(a answers) error {
 	if a.ConfirmDisk != filepath.Base(a.Disk) {
 		return fmt.Errorf("the answers erase %s, so they need \"confirmDisk\": %q", a.Disk, filepath.Base(a.Disk))
 	}
@@ -430,7 +471,7 @@ func headlessReady(r runDir, a answers) error {
 // --answers: no screens, the output on stdout, install.sh's exit status as ours
 func runHeadless(cfg config, a answers) int {
 	r := newRunDir(cfg.dryRun)
-	if err := headlessReady(r, a); err != nil {
+	if err := headlessReady(a); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
@@ -448,6 +489,10 @@ func runHeadless(cfg config, a answers) int {
 				fmt.Println(l)
 			}
 			return code
+		}
+		if r.died() {
+			fmt.Fprintln(os.Stderr, "error:", errDied)
+			return 1
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -497,7 +542,7 @@ if [ "$EPHEMERAL_DRY_RUN_FAIL" = 1 ]; then
   echo "error: builder for '/nix/store/...-nvidia-x11-580.95.05.drv' failed with exit code 2"
   exit 1
 fi
-if [ "$SERVER" = true ]; then
+if grep -q '"server": true' "$SETTINGS_FILE"; then
   echo "  256 SHA256:Zk3uP0c8aW9v+2QxYq1tR5sN7mLb4Hd6Jf0eKg2nXyI initrd (ED25519)"
 fi
 echo "done. detach ISO, reboot, unlock LUKS, log in."

@@ -14,7 +14,8 @@ import (
 )
 
 func (m model) startInstall() (tea.Model, tea.Cmd) {
-	if err := launch(m.cfg, m.run, m.a); err != nil {
+	m.a.Apps = m.appChoices()
+	if err := launch(m.cfg, m.run, m.a.reviewed()); err != nil {
 		uiLog.Printf("starting install.sh: %v", err)
 		m.note = "Couldn't start the install: " + err.Error()
 		return m, nil
@@ -69,6 +70,9 @@ func (m *model) reattach() {
 }
 
 func (m *model) poll() {
+	// before the output, so the last lines, written before the status, are never missed
+	code, done := m.run.finished()
+	died := !done && m.run.died()
 	for _, line := range m.follow.next() {
 		if s := stepOf(line); s > m.curStep {
 			m.curStep = s
@@ -81,7 +85,12 @@ func (m *model) poll() {
 	if !m.showLog {
 		m.logView.GotoBottom()
 	}
-	code, done := m.run.finished()
+	if died {
+		// also when only the wrapper was killed, and install.sh went on without it to the end
+		m.lines = append(m.lines, "error: "+errDied.Error())
+		m.logView.SetContent(strings.Join(m.lines, "\n"))
+		code, done = 1, true
+	}
 	if !done {
 		return
 	}
@@ -140,6 +149,16 @@ func (m model) keyEnd(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.quitTo = "shell"
 			return m, tea.Quit
 		case "Try again":
+			// install.sh would refuse another disk too, but only with this screen again
+			if !m.cfg.dryRun {
+				if id, err := diskIdentity(m.cfg.scriptsDir, m.a.Disk); err != nil || id != m.a.DiskID {
+					if err := teardown(m.cfg); err != nil {
+						m.note = "Couldn't close what the last try left open: " + err.Error()
+						return m, nil
+					}
+					return m.chooseAgain(m.a.Disk + " isn't the disk the last try was on. Choose again.")
+				}
+			}
 			return m.startInstall()
 		case "Change an answer":
 			if err := teardown(m.cfg); err != nil {
@@ -254,7 +273,7 @@ func (m model) viewEnd(w int) ([]string, string) {
 			out = append(out, "   "+sText.Render("At boot, unlock the disk with your passphrase, then log in as "+user+"."), "")
 		}
 		if m.a.SecureBoot {
-			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it doesn't have this", "machine's keys yet. The config's security notes say how to put them in."}
+			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it has no keys yet. See", "docs/security.md at github.com/the-wittch/ephemeral-nixos-config."}
 			if m.setupMode && !setupMode() {
 				sb = []string{"Secure Boot: this machine's keys are in the firmware. At the reboot, turn", "Secure Boot on in the firmware settings, and set a firmware password."}
 			}
@@ -278,7 +297,14 @@ func (m model) viewEnd(w int) ([]string, string) {
 		}
 		out = append(out, sDim.Render(fmt.Sprintf("install.sh stopped with status %d", m.exitCode)))
 		if !m.reattached {
-			out = append(out, "", sSub.Render("Your answers are kept. Trying again formats the disk again from the start."))
+			kept := "Your answers are kept. Trying again formats the disk again from the start."
+			if m.curStep == 0 {
+				kept = "This try didn't change the disk. Your answers are kept."
+			}
+			out = append(out, "", sSub.Render(kept))
+			if m.retryCommand() != "" {
+				out = append(out, sSub.Render("Open a shell instead for a command that keeps what's already downloaded."))
+			}
 		}
 		out = append(out, "")
 		out = append(out, m.stepList(m.curStep)...)
@@ -292,6 +318,20 @@ func (m model) viewEnd(w int) ([]string, string) {
 			sSub.Render("/tmp/ephemeral-install.log. It has no passwords or passphrases in it."))
 	}
 	return out, hint("enter", "select", "↑↓", "move")
+}
+
+// What install.sh said to run to go on without formatting and downloading again, or "" when it
+// didn't get that far. main prints it on leaving, since the shell can't show this screen.
+func (m model) retryCommand() string {
+	if m.step != stFailed {
+		return ""
+	}
+	for _, l := range m.lines {
+		if i := strings.Index(l, "sudo nixos-install "); i >= 0 {
+			return l[i:]
+		}
+	}
+	return ""
 }
 
 func lastError(lines []string) string {

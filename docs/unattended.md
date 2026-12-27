@@ -25,7 +25,7 @@ Every question can be answered ahead of time, so only the LUKS passphrase is typ
 | `ALLOW_SAME_PARTLABELS` | `1` installs while another disk has partitions from an earlier Ephemeral Nix install. They have the same labels the new system boots by, so it may start the old one; normally refused |
 | `ALLOW_DISK_IN_USE` | `1` allows a disk that's in use: mounted, swap, or an open LUKS, LVM or RAID device; normally refused |
 | `ALLOW_INSTALLER_IMAGE` | `1` allows a disk that holds an installer image, such as a USB stick; normally refused |
-| `ALLOW_STORAGE_MEMBER` | `1` allows a disk that's part of an LVM volume group, ZFS pool or RAID array, which erases that storage on its other disks too; normally refused |
+| `ALLOW_STORAGE_MEMBER` | `1` allows a disk that's part of an LVM volume group, ZFS pool, RAID array or btrfs filesystem on several disks, which erases or breaks that storage on its other disks too; normally refused |
 | `FORCE_DISK` | `1` is all three of the above at once, as before 3.21.0. It still works, with a warning; set only the one you need |
 
 Pass them with `sudo env`, as in the README's install commands. Plain `sudo VAR=...` usually drops them.

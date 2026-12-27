@@ -1,6 +1,12 @@
 package main
 
-import tea "github.com/charmbracelet/bubbletea"
+import (
+	"errors"
+	"reflect"
+	"slices"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
 
 func (m *model) placeDiskCursor() {
 	cur := m.listCursor[stDisk]
@@ -9,7 +15,7 @@ func (m *model) placeDiskCursor() {
 			cur = i
 		}
 	}
-	if cur >= len(m.disks) || (cur < len(m.disks) && !m.diskUsable(m.disks[cur])) {
+	if cur < 0 || cur >= len(m.disks) || !m.diskUsable(m.disks[cur]) {
 		cur = -1
 		for i, d := range m.disks {
 			if m.diskUsable(d) {
@@ -49,11 +55,68 @@ func (m model) keyDisk(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if cur < 0 || cur >= len(m.disks) {
 			return m, nil
 		}
-		m.a.Disk = m.disks[cur].Path
+		now, err := m.observe(m.disks[cur].Path)
+		if err == nil && !reflect.DeepEqual(now, m.disks[cur]) {
+			err = errors.New(now.Path + " isn't what this list showed any more, so choose again.")
+		}
+		if err != nil {
+			m.scanDisks()
+			m.note = err.Error()
+			return m, nil
+		}
+		m.target, m.a.Disk, m.a.DiskID = now, now.Path, now.ID
 		return m, m.next()
 	}
 	m.listCursor[stDisk] = cur
 	return m, nil
+}
+
+// Lists the disks, each with the identity it had when it was listed.
+func (m *model) scanDisks() {
+	m.disks, m.diskErr = listDisks()
+	for i, d := range m.disks {
+		if m.cfg.dryRun || !m.diskUsable(d) {
+			continue
+		}
+		id, err := diskIdentity(m.cfg.scriptsDir, d.Path)
+		if err != nil {
+			uiLog.Printf("reading the identity of %s: %v", d.Path, err)
+		}
+		m.disks[i].ID = id
+	}
+	m.placeDiskCursor()
+}
+
+// The disk under a name now: what's on it, whether it can be used, and the identity that
+// install.sh compares with right before erasing. What's picked on the list and what's confirmed on
+// the review have to equal what this finds, so the disk erased is the one that was on the screen.
+func (m model) observe(path string) (disk, error) {
+	disks, err := listDisks()
+	if err != nil {
+		return disk{}, errors.New("Couldn't list the disks: " + err.Error())
+	}
+	i := slices.IndexFunc(disks, func(d disk) bool { return d.Path == path })
+	if i < 0 {
+		return disk{}, errors.New(path + " isn't there any more, so choose again.")
+	}
+	d := disks[i]
+	if !m.diskUsable(d) {
+		return disk{}, errors.New(path + " can't be used any more; the list says why.")
+	}
+	if !m.cfg.dryRun {
+		if d.ID, err = diskIdentity(m.cfg.scriptsDir, path); err != nil || d.ID == "" {
+			return disk{}, errors.New("Couldn't read " + path + ", so choose again.")
+		}
+	}
+	return d, nil
+}
+
+// Back to the list when the disk isn't the one that was picked; the name has to be typed again.
+func (m model) chooseAgain(why string) (tea.Model, tea.Cmd) {
+	m.editing = true
+	cmd := m.goTo(stDisk)
+	m.note = why
+	return m, cmd
 }
 
 func (m model) viewDisk(w int) ([]string, string) {
@@ -81,7 +144,10 @@ func (m model) viewDisk(w int) ([]string, string) {
 		}
 	}
 	if cur < 0 {
-		out = append(out, "", sYellow.Render(g.warn+" No disk can be used. Close what's open on the one to install on; the troubleshooting page says how."))
+		out = append(out, "", sYellow.Render(g.warn+" No disk can be used, for the reasons above."),
+			sText.Render("  If the one to install on is in use, open a shell from the welcome screen and close what's"),
+			sText.Render("  open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>."),
+			sText.Render("  More at github.com/the-wittch/ephemeral-nixos, in docs/troubleshooting.md."))
 		return out, hint("esc", "back")
 	}
 	d := m.disks[cur]

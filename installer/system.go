@@ -2,9 +2,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -26,9 +31,11 @@ type disk struct {
 	InUse                           bool
 	// an ISO written to it, like the stick this runs from; refused even when it isn't mounted
 	Installer bool
-	// "LVM", "ZFS", "RAID" or empty
+	// "LVM", "ZFS", "RAID", "btrfs" or empty
 	Member     string
 	Partitions []partition
+	// common.sh's disk_identity, when it was listed
+	ID string
 }
 
 type lsblkDev struct {
@@ -40,6 +47,7 @@ type lsblkDev struct {
 	Model       *string    `json:"model"`
 	Serial      *string    `json:"serial"`
 	FSType      *string    `json:"fstype"`
+	UUID        *string    `json:"uuid"`
 	Label       *string    `json:"label"`
 	PartLabel   *string    `json:"partlabel"`
 	Mountpoints []*string  `json:"mountpoints"`
@@ -101,6 +109,18 @@ func storageMember(d lsblkDev) string {
 	return ""
 }
 
+// the UUIDs of the btrfs filesystems on a disk; every disk of one that spans several has the same
+func btrfsUUIDs(d lsblkDev) map[string]bool {
+	out := map[string]bool{}
+	if id := str(d.UUID); str(d.FSType) == "btrfs" && id != "" {
+		out[id] = true
+	}
+	for _, c := range d.Children {
+		maps.Copy(out, btrfsUUIDs(c))
+	}
+	return out
+}
+
 // A function from scripts/common.sh, run from the screens, so they and install.sh detect and
 // identify things with the same code.
 func commonSh(scriptsDir, fn string, args ...string) (string, error) {
@@ -120,6 +140,12 @@ func parseDisks(data []byte) ([]disk, error) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
 	}
+	btrfsOn := map[string]int{}
+	for _, d := range out.Devices {
+		for id := range btrfsUUIDs(d) {
+			btrfsOn[id]++
+		}
+	}
 	var disks []disk
 	for _, d := range out.Devices {
 		// zram is swap in memory, not somewhere to install
@@ -127,6 +153,11 @@ func parseDisks(data []byte) ([]disk, error) {
 			continue
 		}
 		dk := disk{Path: d.Path, Name: d.Name, Tran: str(d.Tran), Model: str(d.Model), Serial: str(d.Serial), Size: d.Size, InUse: inUse(d), Installer: hasISO(d), Member: storageMember(d)}
+		for id := range btrfsUUIDs(d) {
+			if dk.Member == "" && btrfsOn[id] > 1 {
+				dk.Member = "btrfs"
+			}
+		}
 		for _, p := range d.Children {
 			if p.Type != "part" {
 				continue
@@ -150,7 +181,7 @@ func listDisks() ([]disk, error) {
 		}
 		return parseDisks(b)
 	}
-	out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,TRAN,MODEL,SERIAL,MOUNTPOINTS,FSTYPE,LABEL,PARTLABEL").Output()
+	out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,TRAN,MODEL,SERIAL,MOUNTPOINTS,FSTYPE,UUID,LABEL,PARTLABEL").Output()
 	if err != nil {
 		return nil, fmt.Errorf("lsblk: %w", err)
 	}
@@ -222,16 +253,41 @@ func isUEFI() bool {
 	return err == nil
 }
 
-func online() bool {
+// a variable so the tests can point it at a server of their own
+var cacheURL = "https://cache.nixos.org/nix-cache-info"
+
+func online() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://cache.nixos.org/nix-cache-info", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cacheURL, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return false
+		return err
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return errBlocked
+	}
+	return nil
+}
+
+var errBlocked = errors.New("the download server didn't answer as it should")
+
+// Why it isn't online: a line for the welcome screen, and what to do about it. A wrong clock and a
+// network with a sign-in page both have a connection, so Connect to Wi-Fi doesn't help.
+func offlineReason(err error, now time.Time) (status, fix string) {
+	var expired x509.CertificateInvalidError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &expired) && expired.Reason == x509.Expired:
+		return "The date is wrong: " + now.Format("2 Jan 2006") + ".",
+			`Downloads need the right date. Open a shell: sudo date -s "2026-01-31 12:00"`
+	case errors.As(err, &cert), errors.Is(err, errBlocked):
+		return "Connected, but downloads are blocked.",
+			"This network blocks cache.nixos.org, or wants you to sign in first. Try another."
+	}
+	return "Not connected. Connect to Wi-Fi or plug in a cable.",
+		"Connect to the internet first. The install downloads the system."
 }
 
 var configTagRe = regexp.MustCompile(`ephemeral-nixos-config/(v[0-9]+\.[0-9]+\.[0-9]+)`)
@@ -257,27 +313,48 @@ func printable(s string) string {
 	}, s)
 }
 
-// The console keymaps from kbd are mostly named after the XKB layout. Switching the live
-// console means the passphrase is typed here the way it will be at the boot prompt.
-// Returns the layout now active, or "" when it couldn't be switched.
+// Switches the live console to the keymap the installed system has at its passphrase prompt, made
+// the same way: NixOS runs ckbcomp on the layout. kbd's own keymaps have the same names but differ,
+// down to y and z for Czech. Returns the layout now active, as keymap names it, or "" when it
+// couldn't be switched or has no Latin letters, which the next screens need.
 func switchConsoleLayout(layout, variant string, dryRun bool) string {
-	if dryRun || os.Getenv("TERM") != "linux" || strings.Contains(layout, ",") {
+	if dryRun || os.Getenv("TERM") != "linux" {
 		return ""
 	}
-	keymap := layout
-	if layout == "gb" {
-		keymap = "uk"
-	}
-	if variant != "" {
-		keymap += "-" + variant
-	}
-	out, err := exec.Command("loadkeys", keymap).CombinedOutput()
+	// the model and option are services.xserver.xkb's defaults
+	keys, err := exec.Command("ckbcomp", "-model", "pc104", "-layout", layout,
+		"-option", "terminate:ctrl_alt_bksp", "-variant", variant).Output()
 	if err != nil {
-		uiLog.Printf("loadkeys %s: %v: %s", keymap, err, strings.TrimSpace(string(out)))
+		uiLog.Printf("ckbcomp %s: %v", keymap(layout, variant), err)
 		return ""
 	}
-	return layout
+	if !typesLatin(keys) {
+		return ""
+	}
+	load := exec.Command("loadkeys", "-q", "-u", "-")
+	load.Stdin = bytes.NewReader(keys)
+	if out, err := load.CombinedOutput(); err != nil {
+		uiLog.Printf("loadkeys %s: %v: %s", keymap(layout, variant), err, strings.TrimSpace(string(out)))
+		return ""
+	}
+	return keymap(layout, variant)
 }
+
+// whether a keymap has an a on some key
+func typesLatin(keys []byte) bool {
+	return bytes.Contains(keys, []byte("+U+0061 "))
+}
+
+// a layout and its variant in words, such as "us (dvorak)"
+func keymap(layout, variant string) string {
+	if variant == "" {
+		return layout
+	}
+	return layout + " (" + variant + ")"
+}
+
+// the install test's memory; the live system is in memory too, so less can run out
+const minMemoryGiB = 6
 
 // below this a full install fills up fast, since old generations stay until they're cleaned up
 const minDiskSize = 32 << 30

@@ -74,9 +74,9 @@ func TestServerNeedsAKey(t *testing.T) {
 	wantStep(t, m, stSecrets)
 
 	m.a.Disk = "/dev/vda"
-	env := strings.Join(m.a.env(), "\n")
-	if !strings.Contains(env, "SERVER=true\n") || !strings.Contains(env, "SSH_KEYS="+otherKey+"\n") {
-		t.Errorf("install.sh doesn't get the server answers:\n%s", env)
+	got, err := m.a.settled().settings.json()
+	if err != nil || !strings.Contains(string(got), `"server": true`) || !strings.Contains(string(got), `"sshKeys": ["`+otherKey+`"]`) {
+		t.Errorf("settings.json doesn't have the server answers: %v\n%s", err, got)
 	}
 }
 
@@ -104,8 +104,8 @@ func TestNoDesktopIsAServer(t *testing.T) {
 		t.Errorf("without a desktop only terminal apps should be offered, got %v", cats)
 	}
 	m = press(t, m, enter)
-	if !slices.Equal(m.a.Apps, []string{"htop"}) {
-		t.Errorf("apps: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"htop"}) {
+		t.Errorf("apps: %v", m.appChoices())
 	}
 
 	m = press(t, m, enter, enter, enter)
@@ -236,10 +236,8 @@ func TestServerAnswers(t *testing.T) {
 	}
 
 	a.Server = false
-	for _, kv := range a.env() {
-		if kv == "SSH_KEYS="+testKey {
-			t.Error("keys went to install.sh for a machine that isn't a server")
-		}
+	if got := a.settled(); got.SSHKeys != nil {
+		t.Error("keys went to install.sh for a machine that isn't a server")
 	}
 }
 

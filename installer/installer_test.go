@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -85,6 +86,26 @@ func TestStorageMemberIsRefused(t *testing.T) {
 	}
 }
 
+func TestBtrfsOnSeveralDisksIsRefused(t *testing.T) {
+	sample := func(other string) []byte {
+		return []byte(`{"blockdevices": [
+ {"name":"sda","path":"/dev/sda","type":"disk","size":500107862016,"mountpoints":[null],"fstype":null,"uuid":null,
+  "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":500106813440,"mountpoints":[null],"fstype":"btrfs","uuid":"one"}]},
+ {"name":"sdb","path":"/dev/sdb","type":"disk","size":500107862016,"mountpoints":[null],"fstype":"btrfs","uuid":"` + other + `"}]}`)
+	}
+	for other, want := range map[string]string{"one": "btrfs", "two": ""} {
+		disks, err := parseDisks(sample(other))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range disks {
+			if d.Member != want || (model{}).diskUsable(d) != (want == "") {
+				t.Errorf("%s beside btrfs %q: member %q, want %q", d.Path, other, d.Member, want)
+			}
+		}
+	}
+}
+
 func TestStepOf(t *testing.T) {
 	cases := map[string]int{
 		"::stage partition":                                1,
@@ -103,11 +124,85 @@ func TestStepOf(t *testing.T) {
 
 func TestEnvHasNoSecrets(t *testing.T) {
 	t.Setenv("PASSWORD_HASH", "$y$inherited")
-	a := answers{Disk: "/dev/vda", Passphrase: "disk secret", Password: "login secret", Profile: "full"}
-	for _, kv := range a.env() {
+	a := answers{settings: settings{Disk: "/dev/vda"}, Passphrase: "disk secret", Password: "login secret"}
+	b, err := a.settled().settings.json()
+	if err != nil || strings.Contains(string(b), "secret") {
+		t.Errorf("a secret is in settings.json, or %v:\n%s", err, b)
+	}
+	for _, kv := range a.settled().env("/run/settings.json") {
 		if strings.Contains(kv, "disk secret") || strings.Contains(kv, "login secret") || strings.HasPrefix(kv, "PASSWORD_HASH") {
 			t.Errorf("a secret is in the environment: %s", kv)
 		}
+	}
+}
+
+// A scripted install gives install.sh these variables and common.sh writes settings.json from them;
+// the screens write it themselves. The same answers have to give the same file, to the byte.
+func TestSettingsMatchTheVariables(t *testing.T) {
+	variables := func(a answers) []string {
+		b := func(v bool) string { return strconv.FormatBool(v) }
+		return append(os.Environ(),
+			"DISK="+a.Disk, "INSTALL_HOSTNAME="+a.Hostname, "INSTALL_USERNAME="+a.Username,
+			"INSTALL_DESKTOP="+a.Desktop, "NVIDIA_DRIVER="+a.Nvidia, "KEYBOARD_LAYOUT="+a.Layout,
+			"KEYBOARD_VARIANT="+a.Variant, "LOCALE="+a.Locale, "TIMEZONE="+a.Timezone, "PROFILE="+a.Profile,
+			"EXTRAS="+b(a.Extras), "OPENSNITCH="+b(a.OpenSnitch), "PASS_SSH_AGENT="+b(a.PassAgent),
+			"PASS_SSH_VAULT="+a.Vault, "CONTROLD_RESOLVER="+a.ControlDID, "ENCRYPTED_DNS="+a.DNS,
+			"CUSTOM_DNS="+strings.Join(a.CustomDNS, " "), "FINGERPRINT="+b(a.Fingerprint),
+			"SECURE_BOOT="+b(a.SecureBoot), "SERVER="+b(a.Server), "SSH_KEYS="+strings.Join(a.SSHKeys, "\n"),
+			"SWAP_SIZE="+a.Swap, "SCRIPTS="+os.Getenv("EPHEMERAL_SCRIPTS"))
+	}
+	run := func(env []string, code string) string {
+		cmd := exec.Command("bash", "-euo", "pipefail", "-c", `source "$SCRIPTS/common.sh"; `+code)
+		cmd.Env = env
+		var out, problems strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &problems
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%s: %v\n%s", code, err, problems.String())
+		}
+		return out.String()
+	}
+	everything := func(a *answers) {
+		a.Hostname, a.Username, a.Swap, a.Timezone = "my-laptop", "alice", "16G", "Europe/Berlin"
+		a.Desktop, a.Nvidia, a.Layout, a.Variant, a.Locale = "gnome", "open", "de", "nodeadkeys", "de_DE.UTF-8"
+		a.Extras, a.PassAgent, a.Fingerprint, a.SecureBoot, a.Server = true, true, true, true, true
+		a.Vault = "Work & <keys> für alle"
+		a.SSHKeys = []string{`ssh-ed25519 AAAAC3 alice's "old" <laptop> \ $HOME ${x}`, "ssh-rsa AAAAB3 b"}
+	}
+	for name, change := range map[string]func(*answers){
+		"the defaults": func(*answers) {},
+		"everything":   everything,
+		"custom DNS": func(a *answers) {
+			a.DNS, a.CustomDNS = "custom", []string{"194.242.2.2#dns.mullvad.net", "2a07:e340::2#dns.mullvad.net"}
+		},
+		"a provider, with servers left from before": func(a *answers) { a.DNS, a.CustomDNS = "quad9", []string{"1.1.1.1#one"} },
+		"Control D":                     func(a *answers) { a.ControlD, a.ControlDID = true, "abcd1234" },
+		"no desktop":                    func(a *answers) { a.Desktop, a.Server, a.SSHKeys = "none", true, []string{"ssh-ed25519 AAAAC3"} },
+		"keys left from before":         func(a *answers) { a.SSHKeys = []string{"ssh-ed25519 AAAAC3"} },
+		"no OpenSnitch":                 func(a *answers) { a.OpenSnitch = false },
+		"small, with everything ticked": func(a *answers) { everything(a); a.Profile, a.ControlD, a.ControlDID = "minimal", true, "abcd1234" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := defaultAnswers()
+			a.Disk = "/dev/disk/by-id/nvme-Samsung_SSD"
+			change(&a)
+			want := run(variables(a), "settle_answers; write_settings")
+			s := a.settled()
+			got, err := s.settings.json()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != want {
+				t.Errorf("the screens write\n%s\nand the variables give\n%s", got, want)
+			}
+			// and install.sh reads back what it needs from it
+			file := filepath.Join(t.TempDir(), "settings.json")
+			os.WriteFile(file, got, 0o600)
+			read := run(append(os.Environ(), "FILE="+file, "SCRIPTS="+os.Getenv("EPHEMERAL_SCRIPTS")),
+				`read_settings "$FILE"; printf '%s|' "$DISK" "$INSTALL_USERNAME" "$SWAP_SIZE" "$KEYBOARD_LAYOUT" "$KEYBOARD_VARIANT" "$SECURE_BOOT" "$SERVER"`)
+			if want := strings.Join([]string{a.Disk, a.Username, a.Swap, a.Layout, a.Variant, strconv.FormatBool(a.SecureBoot), strconv.FormatBool(a.Server), ""}, "|"); read != want {
+				t.Errorf("install.sh read %s, want %s", read, want)
+			}
+		})
 	}
 }
 
@@ -231,20 +326,28 @@ func TestDryRunNeedsThePassphrase(t *testing.T) {
 }
 
 func TestHeadlessNeedsTheDiskNamed(t *testing.T) {
-	r := runDir{dir: t.TempDir()}
-	r.pid, r.status = filepath.Join(r.dir, "pid"), filepath.Join(r.dir, "status")
-	if err := headlessReady(r, answers{Disk: "/dev/vda"}); err == nil {
+	if err := headlessReady(answers{settings: settings{Disk: "/dev/vda"}}); err == nil {
 		t.Error("answers without confirmDisk were accepted")
 	}
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "sda"}); err == nil {
+	if err := headlessReady(answers{settings: settings{Disk: "/dev/vda"}, ConfirmDisk: "sda"}); err == nil {
 		t.Error("confirmDisk naming another disk was accepted")
 	}
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "vda"}); err != nil {
+	if err := headlessReady(answers{settings: settings{Disk: "/dev/vda"}, ConfirmDisk: "vda"}); err != nil {
 		t.Errorf("confirmDisk vda for /dev/vda: %v", err)
 	}
+}
+
+func TestOnlyOneInstallAtATime(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	r := newRunDir(true)
+	os.MkdirAll(r.dir, 0o700)
 	os.WriteFile(r.pid, []byte(strconv.Itoa(os.Getpid())), 0o600)
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "vda"}); err == nil {
+	os.WriteFile(r.out, []byte("==> the other one\n"), 0o600)
+	if err := launch(config{dryRun: true}, r, defaultAnswers()); err == nil {
 		t.Error("a second install started while one was running")
+	}
+	if got := readTrim(r.out); got != "==> the other one" {
+		t.Errorf("the running install's output was replaced: %q", got)
 	}
 }
 
@@ -259,6 +362,11 @@ func TestDied(t *testing.T) {
 	if !r.died() {
 		t.Error("an install that's gone without a status didn't count as died")
 	}
+	// a full /run leaves the status empty
+	os.WriteFile(r.status, nil, 0o600)
+	if !r.died() {
+		t.Error("an install that couldn't write its status didn't count as died")
+	}
 	os.WriteFile(r.status, []byte("1\n"), 0o600)
 	if r.died() {
 		t.Error("an install that wrote its status counted as died")
@@ -271,8 +379,7 @@ func TestTheReviewNamesTheDiskBySerialAndSaysWhatsOnIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTestModel(t)
-	m.disks = disks
-	m.a.Disk = "/dev/nvme0n1"
+	m.target, m.a.Disk = disks[0], disks[0].Path
 	lines := m.reviewLines()
 	if lines[0].label != "DISK" || !strings.Contains(lines[0].value, "serial S6Z1NX0W123456") || !lines[0].danger {
 		t.Fatalf("DISK line %+v", lines[0])
@@ -282,7 +389,7 @@ func TestTheReviewNamesTheDiskBySerialAndSaysWhatsOnIt(t *testing.T) {
 		t.Fatalf("ON IT line %+v", lines[1])
 	}
 	// a disk without a serial doesn't get an empty one, and one with nothing on it says so
-	m.disks = []disk{{Path: "/dev/vda", Model: "QEMU disk", Size: 32 << 30}}
+	m.target = disk{Path: "/dev/vda", Model: "QEMU disk", Size: 32 << 30}
 	m.a.Disk = "/dev/vda"
 	lines = m.reviewLines()
 	if strings.Contains(lines[0].value, "serial") || lines[1].value != "no partitions" {

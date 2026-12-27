@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,12 +18,7 @@ type reviewLine struct {
 }
 
 func (m model) reviewLines() []reviewLine {
-	var d disk
-	for _, x := range m.disks {
-		if x.Path == m.a.Disk {
-			d = x
-		}
-	}
+	d := m.target
 	diskVal := strings.TrimSpace(m.a.Disk + "  " + d.Model + "  " + humanSize(d.Size))
 	// the serial tells apart two disks of the same model and size, right where the name is typed
 	if d.Serial != "" {
@@ -71,8 +68,9 @@ func (m model) reviewLines() []reviewLine {
 		lines = append(lines, reviewLine{"INSTALL", v, stOptions, false})
 		apps := "none"
 		var names []string
+		chosen := m.appChoices()
 		for _, a := range m.catalog {
-			if m.offered(a) && m.picked[a.ID] {
+			if slices.Contains(chosen, a.ID) {
 				names = append(names, a.Label)
 			}
 		}
@@ -88,6 +86,10 @@ func (m model) reviewLines() []reviewLine {
 	lines = append(lines,
 		reviewLine{"MACHINE", m.a.Hostname + " · " + m.a.Username + " · " + m.a.Swap + " swap", stMachine, false},
 	)
+	secrets := "disk passphrase and login password set"
+	if m.a.Passphrase == "" || m.a.Password == "" {
+		secrets = "not set"
+	}
 	server := "no"
 	if m.a.Server {
 		keys := itoa(len(m.a.SSHKeys)) + " key"
@@ -98,7 +100,7 @@ func (m model) reviewLines() []reviewLine {
 	}
 	lines = append(lines,
 		reviewLine{"SERVER", server, stServer, false},
-		reviewLine{"SECRETS", "disk passphrase and login password set", stSecrets, false},
+		reviewLine{"SECRETS", secrets, stSecrets, false},
 	)
 	return lines
 }
@@ -132,17 +134,21 @@ func (m model) keyReview(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.editing = true
 			return m, m.goTo(lines[m.reviewSel].step)
 		}
+		// emptied by a change of keyboard layout, and left with esc
+		if m.a.Passphrase == "" || m.a.Password == "" {
+			m.editing = true
+			cmd := m.goTo(stSecrets)
+			m.note = "The disk passphrase and login password have to be typed again."
+			return m, cmd
+		}
 		if m.confirmIn.Value() != filepath.Base(m.a.Disk) {
 			m.note = "Type " + filepath.Base(m.a.Disk) + " exactly to erase it."
 			return m, nil
 		}
-		if !m.cfg.dryRun {
-			id, err := diskIdentity(m.cfg.scriptsDir, m.a.Disk)
-			if err != nil {
-				m.note = "Couldn't read " + m.a.Disk + ": " + err.Error()
-				return m, nil
-			}
-			m.a.DiskID = id
+		if now, err := m.observe(m.a.Disk); err != nil {
+			return m.chooseAgain(err.Error())
+		} else if !reflect.DeepEqual(now, m.target) {
+			return m.chooseAgain(m.a.Disk + " isn't the disk shown here any more. Nothing was changed; choose again.")
 		}
 		return m.startInstall()
 	}

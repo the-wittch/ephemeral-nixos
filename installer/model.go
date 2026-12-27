@@ -54,21 +54,25 @@ type model struct {
 	a             answers
 	note          string
 
-	isOnline    *bool
+	isOnline *bool
+	// why it isn't
+	offline     error
 	onlineRound int
 	uefi        bool
 	memGiB      int
 	disks       []disk
 	diskErr     error
-	gpu         string
-	hasGPU      bool
-	laptop      bool
-	reader      string
-	hasReader   bool
-	setupMode   bool
-	configVer   string
-	logo        [][]cell
-	spinFrame   int
+	// the disk that was picked, as the review shows it
+	target    disk
+	gpu       string
+	hasGPU    bool
+	laptop    bool
+	reader    string
+	hasReader bool
+	setupMode bool
+	configVer string
+	logo      [][]cell
+	spinFrame int
 	// spinFrame when the current screen appeared, for effects that play once
 	stepShown int
 	// set by View when there's room for the frame
@@ -128,7 +132,7 @@ type model struct {
 
 // round counts the checks started after nmtui, so an older round stops instead of running alongside
 type onlineMsg struct {
-	ok    bool
+	err   error
 	round int
 }
 type catalogMsg struct {
@@ -207,9 +211,9 @@ func newModel(cfg config) model {
 	// room for four servers, IPv4 and IPv6 for two providers
 	m.customDNSIn.CharLimit = 256
 	m.machineIn = []textinput.Model{
-		newInput(m.a.Hostname, "nixos"),
-		newInput(m.a.Username, "nixuser"),
-		newInput(m.a.Swap, "4G"),
+		newInput(m.a.Hostname, m.a.Hostname),
+		newInput(m.a.Username, m.a.Username),
+		newInput(m.a.Swap, m.a.Swap),
 	}
 	m.appQuery = newInput("", "name or what it does")
 	m.appQuery.Width = 18
@@ -317,8 +321,7 @@ func (m *model) back() tea.Cmd {
 func (m *model) enter() tea.Cmd {
 	switch m.step {
 	case stDisk:
-		m.disks, m.diskErr = listDisks()
-		m.placeDiskCursor()
+		m.scanDisks()
 	case stRegion:
 		m.regionFocus = 0
 		m.regionErr = ""
@@ -349,6 +352,10 @@ func (m *model) enter() tea.Cmd {
 		m.secretFocus = 0
 		return m.focusSecret()
 	case stReview:
+		// a failed try leaves other partitions on the same disk
+		if now, err := m.observe(m.target.Path); err == nil && now.ID == m.target.ID {
+			m.target = now
+		}
 		m.reviewFocus = 1
 		m.confirmIn.SetValue("")
 		return m.confirmIn.Focus()
@@ -371,7 +378,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.round != m.onlineRound {
 			return m, nil
 		}
-		v := msg.ok
+		v := msg.err == nil
+		if !v && (m.offline == nil || m.offline.Error() != msg.err.Error()) {
+			uiLog.Printf("checking the connection: %v", msg.err)
+		}
+		m.offline = msg.err
 		was := m.isOnline
 		m.isOnline = &v
 		if m.step != stWelcome {

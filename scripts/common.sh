@@ -43,8 +43,27 @@ nvidia_gpu() {
   return 1
 }
 
+# asks for the login password twice, since root has none and a typo would lock everyone out;
+# sets REPLY
+ask_password() {
+  local again
+  while :; do
+    IFS= read -rs -p "Login password for $1: " REPLY || die "no login password given"
+    echo >&2
+    if [[ -z $REPLY ]]; then
+      echo "  it can't be empty" >&2
+      continue
+    fi
+    IFS= read -rs -p "The same again: " again || die "no login password given"
+    echo >&2
+    [[ $REPLY != "$again" ]] || return 0
+    echo "  the two aren't the same; type it again" >&2
+  done
+}
+
 warn_luks_layout() {
-  [[ $1 == us ]] && return 0
+  [[ "$1${2:-}" == us ]] && return 0
+  set -- "$1${2:+ ($2)}"
   echo
   echo "  Heads up: you type the LUKS passphrase in a moment with this live system's"
   echo "  keyboard layout, but at boot with '$1'. Switch the live session to '$1' first,"
@@ -76,9 +95,127 @@ fingerprint_reader() {
   return 1
 }
 
+# Reads what install.sh needs itself out of a settings file; the rest it only passes on.
+read_settings() {
+  local out
+  local -a got
+  # shellcheck disable=SC2016 # the ${...} are Nix's
+  out=$(S_FILE=$1 nix eval --impure --raw --expr '
+    let
+      settings = builtins.fromJSON (builtins.readFile (builtins.getEnv "S_FILE"));
+      show = v: if builtins.isString v then v else builtins.toJSON v;
+    in
+    builtins.concatStringsSep "\n" (map (k: show (settings.${k} or false)) [
+      "diskDevice" "username" "swapSize" "keyboardLayout" "keyboardVariant" "secureBoot" "server"
+    ])
+  ') || die "can't read the settings in $1"
+  mapfile -t got <<<"$out"
+  ((${#got[@]} == 7)) || die "a setting in $1 has a newline in it"
+  # shellcheck disable=SC2034 # install.sh's
+  {
+    DISK=${got[0]} INSTALL_USERNAME=${got[1]} SWAP_SIZE=${got[2]}
+    KEYBOARD_LAYOUT=${got[3]} KEYBOARD_VARIANT=${got[4]} SECURE_BOOT=${got[5]} SERVER=${got[6]}
+  }
+}
+
+# The answers given as variables: defaults for what wasn't asked, and nothing that the rest of
+# them rules out.
+settle_answers() {
+  INSTALL_HOSTNAME=${INSTALL_HOSTNAME:-nixos}
+  INSTALL_USERNAME=${INSTALL_USERNAME:-nixuser}
+  SWAP_SIZE=${SWAP_SIZE:-4G}
+  TIMEZONE=${TIMEZONE:-UTC}
+  EXTRAS=${EXTRAS:-false}
+  OPENSNITCH=${OPENSNITCH:-true}
+  PASS_SSH_AGENT=${PASS_SSH_AGENT:-false}
+  PASS_SSH_VAULT=${PASS_SSH_VAULT:-Personal}
+  CONTROLD_RESOLVER=${CONTROLD_RESOLVER:-}
+  ENCRYPTED_DNS=${ENCRYPTED_DNS:-none}
+  CUSTOM_DNS=${CUSTOM_DNS:-}
+  local b
+  for b in EXTRAS OPENSNITCH PASS_SSH_AGENT FINGERPRINT SECURE_BOOT SERVER; do
+    validate_bool "$b" "${!b}"
+  done
+  [[ $ENCRYPTED_DNS == custom ]] || CUSTOM_DNS=
+  [[ $SERVER == true ]] || SSH_KEYS=
+  if [[ $PROFILE == minimal ]]; then
+    EXTRAS=false
+    PASS_SSH_AGENT=false
+    CONTROLD_RESOLVER=
+    # shellcheck disable=SC2034 # install.sh's
+    APPS=
+  fi
+  if [[ -n $CONTROLD_RESOLVER && $ENCRYPTED_DNS != none ]]; then
+    die "pick one of Control D and ENCRYPTED_DNS=$ENCRYPTED_DNS; DNS can only go to one of them"
+  fi
+  LAPTOP=false
+  if has_battery; then
+    LAPTOP=true
+  fi
+}
+
+# settings.json from the answers given as variables. installer/install.go writes the same file for
+# the screens, and its tests compare the two.
+write_settings() {
+  # values go in through the environment, so nothing needs escaping
+  # shellcheck disable=SC2016 # the ${...} below is nix interpolation
+  S_HOSTNAME=$INSTALL_HOSTNAME S_USERNAME=$INSTALL_USERNAME S_DISK=$DISK \
+    S_SWAP=$SWAP_SIZE S_TZ=$TIMEZONE S_DESKTOP=$INSTALL_DESKTOP S_NVIDIA=$NVIDIA_DRIVER \
+    S_KB=$KEYBOARD_LAYOUT S_KBV=$KEYBOARD_VARIANT S_LOCALE=$LOCALE S_LAPTOP=$LAPTOP S_FP=$FINGERPRINT S_EXTRAS=$EXTRAS \
+    S_PROFILE=$PROFILE S_OPENSNITCH=$OPENSNITCH S_AGENT=$PASS_SSH_AGENT S_VAULT=$PASS_SSH_VAULT S_CONTROLD=$CONTROLD_RESOLVER S_DNS=$ENCRYPTED_DNS S_CUSTOMDNS=$CUSTOM_DNS \
+    S_SB=$SECURE_BOOT S_SERVER=$SERVER S_SSHKEYS=$SSH_KEYS \
+    nix eval --impure --raw --expr '
+      let
+        e = builtins.getEnv;
+        fields = [
+          [ "hostname" (e "S_HOSTNAME") ]
+          [ "username" (e "S_USERNAME") ]
+          [ "diskDevice" (e "S_DISK") ]
+          [ "swapSize" (e "S_SWAP") ]
+          [ "timeZone" (e "S_TZ") ]
+          [ "desktop" (e "S_DESKTOP") ]
+          [ "profile" (e "S_PROFILE") ]
+          [ "nvidia" (e "S_NVIDIA") ]
+          [ "keyboardLayout" (e "S_KB") ]
+          [ "keyboardVariant" (e "S_KBV") ]
+          [ "locale" (e "S_LOCALE") ]
+          [ "extras" (e "S_EXTRAS" == "true") ]
+          [ "laptop" (e "S_LAPTOP" == "true") ]
+          [ "fingerprint" (e "S_FP" == "true") ]
+          [ "useOpenSnitch" (e "S_OPENSNITCH" == "true") ]
+          [ "useControlD" (e "S_CONTROLD" != "") ]
+          [ "usePassSshAgent" (e "S_AGENT" == "true") ]
+        ]
+        ++ (if e "S_AGENT" == "true" then [ [ "passSshVault" (e "S_VAULT") ] ] else [ ])
+        # only written when set, so the installer also works with a config release from before it
+        ++ (if e "S_DNS" != "none" then [ [ "encryptedDns" (e "S_DNS") ] ] else [ ])
+        ++ (
+          if e "S_DNS" == "custom" then
+            [ [ "customDns" (builtins.filter (s: builtins.isString s && s != "") (builtins.split " +" (e "S_CUSTOMDNS"))) ] ]
+          else
+            [ ]
+        )
+        ++ (if e "S_SB" == "true" then [ [ "secureBoot" true ] ] else [ ])
+        ++ (
+          if e "S_SERVER" == "true" then
+            [
+              [ "server" true ]
+              [ "sshKeys" (builtins.filter (k: builtins.isString k && k != "") (builtins.split "\n" (e "S_SSHKEYS"))) ]
+            ]
+          else
+            [ ]
+        );
+        line = f: "  ${builtins.toJSON (builtins.elemAt f 0)}: ${builtins.toJSON (builtins.elemAt f 1)}";
+      in
+      "{\n" + builtins.concatStringsSep ",\n" (map line fields) + "\n}\n"
+    '
+}
+
+is_block() { [[ -b $1 ]]; }
+
 validate_disk() {
   local d=$1 type
-  [[ -b $d ]] || die "$d isn't a disk on this machine. The disks are:
+  is_block "$d" || die "$d isn't a disk on this machine. The disks are:
 $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed 's/^/  /')"
   type=$(lsblk -ndo TYPE "$d" 2>/dev/null) || die "lsblk can't read $d"
   case $type in
@@ -97,8 +234,9 @@ $(lsblk -dpn -o NAME,SIZE,MODEL -e 7,11 2>/dev/null | grep -v '^/dev/zram' | sed
     die "$d is in use (mounted, swap, or an open LUKS, LVM or RAID device), so it may be the disk you booted from. If it's the right disk, close what's open on it: sudo swapoff -a; sudo umount -R /mnt; sudo cryptsetup close <name>. Or set ALLOW_DISK_IN_USE=1"
   fi
   local group
-  if group=$(storage_member "$d") && ! allowed ALLOW_STORAGE_MEMBER; then
-    die "$d is part of $group. Erasing it removes all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
+  group=$(storage_member "$d") || (($? == 1)) || die "lsblk can't read $d"
+  if [[ -n $group ]] && ! allowed ALLOW_STORAGE_MEMBER; then
+    die "$d is part of $group. Erasing it removes or breaks all of that, on its other disks too, not only on $d. Pick another disk, or set ALLOW_STORAGE_MEMBER=1 if that's what you want"
   fi
 }
 
@@ -108,18 +246,21 @@ allowed() {
 }
 
 # These read lsblk into a variable before grep: piped into grep -q, lsblk can be cut off when
-# grep stops at the first match, and under pipefail a match then reads as none.
+# grep stops at the first match, and under pipefail a match then reads as none. A disk that can't
+# be read is refused, since what's on it isn't known.
 holds_installer_image() {
   local fstypes
-  fstypes=$(lsblk -nro FSTYPE -- "$1" 2>/dev/null) || return 1
+  fstypes=$(lsblk -nro FSTYPE -- "$1") || die "lsblk can't read $1"
   grep -qx iso9660 <<<"$fstypes"
 }
 
 # disko runs vgremove -f or zpool destroy -f on these, which also wipes the rest of the
-# group or pool on other disks
+# group or pool on other disks. A btrfs filesystem on several disks only loses this one, but
+# unless it keeps two copies of everything that breaks it.
 storage_member() {
   local fstypes
-  fstypes=$(lsblk -nro FSTYPE -- "$1" 2>/dev/null) || return 1
+  # called in a subshell, so its caller has to stop
+  fstypes=$(lsblk -nro FSTYPE -- "$1") || return 2
   if grep -qx LVM2_member <<<"$fstypes"; then
     echo "an LVM volume group"
   elif grep -qx zfs_member <<<"$fstypes"; then
@@ -127,25 +268,62 @@ storage_member() {
   elif grep -qE '^[a-z]+_raid_member$' <<<"$fstypes"; then
     echo "a RAID array"
   else
-    return 1
+    shares_btrfs "$1" || return
+    echo "a btrfs filesystem on several disks"
   fi
+}
+
+# each disk of a btrfs filesystem has its UUID; nothing in the type says there are others
+shares_btrfs() {
+  local uuids own all
+  uuids=$(
+    set -o pipefail
+    lsblk -nro FSTYPE,UUID -- "$1" | awk '$1 == "btrfs" && $2 { print $2 }'
+  ) || return 2
+  [[ -n $uuids ]] || return 1
+  own=$(lsblk -nrpo NAME -- "$1") && all=$(lsblk -nrpo NAME,FSTYPE,UUID) || return 2
+  awk 'FILENAME == ARGV[1] { uuid[$1]; next } FILENAME == ARGV[2] { own[$1]; next }
+    $2 == "btrfs" && $3 in uuid && !($1 in own) { found = 1 }
+    END { exit !found }' <(echo "$uuids") <(echo "$own") <(echo "$all")
 }
 
 disk_in_use() {
   local mounts types
-  mounts=$(lsblk -nro MOUNTPOINTS "$1" 2>/dev/null) || true
+  mounts=$(lsblk -nro MOUNTPOINTS "$1") || die "lsblk can't read $1"
   grep -q . <<<"$mounts" && return 0
-  types=$(lsblk -nro TYPE "$1" 2>/dev/null) || true
+  types=$(lsblk -nro TYPE "$1") || die "lsblk can't read $1"
   grep -qE '^(crypt|lvm|raid)' <<<"$types"
 }
 
 # A name like /dev/sdb goes to whichever disk shows up second, so a disk plugged in or out
 # between choosing and erasing can change what it points at. These don't change; the physical
-# path tells apart two of the same model that report no serial. The screens run this to show
-# the disk, and install.sh runs it again right before erasing and compares the two as text.
+# path tells apart two of the same model that report no serial, unless one is plugged in where the
+# other was. The screens run this to show the disk, and install.sh runs it again right before
+# erasing and compares the two as text. It fails when the disk or where it's plugged in can't be read.
 disk_identity() {
-  printf '%s ID_PATH="%s"\n' "$(lsblk -dbP -o SERIAL,WWN,SIZE,MODEL -- "$1")" \
-    "$(udevadm info --query=property --property=ID_PATH --value --name="$1" 2>/dev/null || true)"
+  local seen path
+  seen=$(lsblk -dbP -o SERIAL,WWN,SIZE,MODEL -- "$1") || return 1
+  path=$(udevadm info --query=property --property=ID_PATH --value --name="$1" 2>/dev/null) ||
+    [[ $seen != 'SERIAL="" WWN="" '* ]] || return 1
+  [[ -n $seen ]] || return 1
+  printf '%s ID_PATH="%s"\n' "$seen" "$path"
+}
+
+# <disk> <identity>: stops when the disk isn't the one that had that identity
+check_disk_identity() {
+  local now
+  now=$(disk_identity "$1") ||
+    die "$1 can't be read any more, so there's no telling whether it's the disk that was chosen. Nothing was changed; choose the disk again"
+  [[ $now == "$2" ]] ||
+    die "$1 isn't the disk that was chosen any more; a disk was plugged in or out. Nothing was changed; choose the disk again"
+}
+
+# <disk> <identity>: building the system takes minutes, in which a disk can also be mounted, or
+# one from an earlier install plugged in
+check_before_erase() {
+  validate_disk "$1"
+  validate_partlabels "$1"
+  check_disk_identity "$1" "$2"
 }
 
 # The new system finds its partitions by these labels, so another disk that has them, from an
@@ -153,10 +331,23 @@ disk_identity() {
 validate_partlabels() {
   local disk others
   disk=$(realpath "$1")
-  others=$(lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
-    '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' ')
+  others=$(
+    set -o pipefail
+    lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
+      '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' '
+  ) || die "lsblk can't read the partition labels"
   [[ -z $others ]] || [[ ${ALLOW_SAME_PARTLABELS:-} == 1 ]] ||
     die "$others has partitions from an earlier Ephemeral Nix install, with the labels the new system boots by, so it could start the old one. Detach it while installing, or set ALLOW_SAME_PARTLABELS=1"
+}
+
+# disko leaves a LUKS header it finds alone. The wipe before it covers the partitions on the disk,
+# so after only the partition table was removed, the old header turns up at the start of the new
+# partition, and with the same passphrase the old system behind it.
+check_formatted() {
+  local old
+  old=$(ls -A "$1") || die "can't read $1"
+  [[ -z $old ]] ||
+    die "$1 still has files from an earlier install, so the disk wasn't formatted. Its partition table had been removed, but not what was on it. Trying again formats it"
 }
 
 # room for the 1G ESP and at least 8G for the system besides the swap file
@@ -165,6 +356,9 @@ validate_swap_fits() {
   swap=$2
   size=$(lsblk -dnbo SIZE -- "$disk") || die "lsblk can't read the size of $disk"
   swap_bytes=$(numfmt --from=iec -- "$swap") || die "can't read the swap size $swap"
+  # 0 is refused too, and 16 is 16 bytes; mkswapfile would only say so once the disk is erased
+  ((swap_bytes >= 64 * 1024 ** 2)) ||
+    die "a $swap swap file is too small: give a size with its unit, such as 4G, and at least 64M"
   ((size - swap_bytes >= 9 * 1024 ** 3)) ||
     die "a $swap swap file leaves too little of $disk ($(numfmt --to=iec -- "$size")) for the system; make it smaller"
 }
@@ -210,18 +404,21 @@ teardown() {
   rm -f "$STATE"
 }
 
-# ::stage lines tell the screens which step is running, and errors say what state the disk is in
+# ::stage lines tell the screens which step is running
 stage() {
   STAGE_NAME=$1
   echo "::stage $1"
 }
-on_error() {
+
+# For the EXIT trap: after any failure, die's included, says what state the disk is in. The error
+# itself is above it, so these lines don't start with error:, which the screens look for.
+report_failure() {
   local status=$?
+  ((status)) || return 0
   case ${STAGE_NAME:-prepare} in
-    prepare) echo "error: stopped before changing anything on ${DISK:-the disk}" >&2 ;;
-    partition) echo "error: stopped while partitioning ${DISK:-the disk}, so it may be half formatted; trying again starts it over" >&2 ;;
-    *) echo "error: stopped with ${DISK:-the disk} formatted and mounted at /mnt; trying again closes it and starts over" >&2 ;;
-  esac
+    prepare) info "stopped before changing anything on ${DISK:-the disk}" ;;
+    partition) info "stopped while partitioning ${DISK:-the disk}, so it may be half formatted; trying again starts it over" ;;
+    *) info "stopped with ${DISK:-the disk} formatted and mounted at /mnt; trying again closes it and starts over" ;;
+  esac >&2
   echo "  the full output is in ${LOG:-/tmp/ephemeral-install.log}" >&2
-  exit "$status"
 }

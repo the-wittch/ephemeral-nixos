@@ -32,6 +32,14 @@ func checkSwap(s string) error {
 	return nil
 }
 
+// The config takes a size in bytes too, but typed here, 0 or 16 is a mistake: install.sh wants 64M.
+func checkSwapSize(s string) error {
+	if strings.Trim(s, "0123456789") == "" || strings.Trim(s, "0KMGT") == "" {
+		return fmt.Errorf("a size with its unit, such as 4G or 8192M")
+	}
+	return checkSwap(s)
+}
+
 func checkTimezone(s string) error {
 	if !rules.allows("timeZone", s) {
 		return fmt.Errorf("a zone such as Europe/Berlin")

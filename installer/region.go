@@ -26,9 +26,22 @@ func (m model) keyRegion(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else if m.regionFocus < len(m.region)-1 {
 			m.regionFocus++
 		} else if k.String() == "enter" {
+			before := keymap(m.a.Layout, m.a.Variant)
 			m.a.Layout, m.a.Variant = m.region[0].value, m.region[1].value
 			m.a.Locale, m.a.Timezone = m.region[2].value, m.region[3].value
 			m.liveLayout = switchConsoleLayout(m.a.Layout, m.a.Variant, m.cfg.dryRun)
+			// typed on the old layout, they're other keys at boot
+			if keymap(m.a.Layout, m.a.Variant) != before && m.secretIn[0].Value() != "" {
+				for i := range m.secretIn {
+					m.secretIn[i].SetValue("")
+				}
+				m.a.Passphrase, m.a.Password = "", ""
+				if m.editing {
+					cmd := m.goTo(stSecrets)
+					m.note = "The keyboard layout changed, so type these again."
+					return m, cmd
+				}
+			}
 			return m, m.next()
 		}
 		return m, m.region[m.regionFocus].focus()
@@ -76,8 +89,8 @@ func (m model) viewRegion(w int) ([]string, string) {
 	if !m.roomy() {
 		out = append(out, "")
 	}
-	if m.region[0].value != "us" {
-		out = append(out, sSub.Render("At boot you type the disk passphrase with "+m.region[0].value+". The passphrase screen switches to it"),
+	if layout := keymap(m.region[0].value, m.region[1].value); layout != "us" {
+		out = append(out, sSub.Render("At boot you type the disk passphrase with "+layout+". The passphrase screen switches to it"),
 			sSub.Render("too, where it can, so you type it the same way there."))
 	}
 	return out, hint("type", "to search", "tab", "next field", "enter", "next step", "esc", "back")

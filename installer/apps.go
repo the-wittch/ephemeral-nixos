@@ -21,8 +21,13 @@ func (m model) offered(a app) bool {
 	return len(a.Desktops) == 0 || slices.Contains(a.Desktops, m.a.Desktop)
 }
 
-// what goes to apps.json: the ticked apps, and -<name> for each default that was unticked
+// What goes to apps.json: the ticked apps, and -<name> for each default that was unticked. The
+// review shows these and the install gets them, both worked out when needed, since a tick changed
+// and left with esc counts, and so does a change of desktop or install type.
 func (m model) appChoices() []string {
+	if m.a.Profile != "full" {
+		return nil
+	}
 	var out []string
 	for _, a := range m.catalog {
 		switch {
@@ -127,7 +132,6 @@ func (m model) keyApps(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.keySearch(k)
 	}
 	if k.String() == "enter" {
-		m.a.Apps = m.appChoices()
 		return m, m.next()
 	}
 	if k.String() == "r" && !m.catalogLoading && (m.catalogErr != nil || len(m.catalog) == 0) {

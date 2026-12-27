@@ -4,7 +4,7 @@
 
 <img width="1920" height="1080" alt="The Ephemeral Nix wallpaper: a neon NixOS snowflake breaking up into pixels above EPHEMERAL NIX" src="docs/images/wallpaper.png" />
 
-An installer for NixOS on an encrypted btrfs disk where `/` is wiped on every boot. Only `/home` and a short list of system paths survive, on `/persist`. You pick Plasma, GNOME, niri or Umbriel (both with Noctalia) during the install.
+An installer for NixOS on an encrypted btrfs disk where every boot starts with a fresh `/`. Only `/home` and a short list of system paths are kept, on `/persist`. The previous `/` can still be looked at until the next boot, or for about a day. You pick Plasma, GNOME, niri or Umbriel (both with Noctalia) during the install.
 
 More at [ephemeral-nix.sh](https://ephemeral-nix.sh/).
 
@@ -21,17 +21,17 @@ Machine details (hostname, user, disk, desktop) live in `settings.json`, which i
 ## Limits
 
 - x86_64 with UEFI, Secure Boot off for the install. The installer can [set it up](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#secure-boot) with keys made on the machine. See [Hardware](docs/hardware.md) for what's been tested.
-- Installing wipes the whole disk, and reinstalling wipes it again, `/persist` included. Make a [backup](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first. No dual boot.
+- Installing wipes the whole disk, and reinstalling wipes it again, `/persist` included. Make a [backup](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first. Steam's folder, with the saves games keep in it, and Podman volumes aren't in the backups unless you add them. No dual boot.
 - One user per machine.
 - Suspend works; hibernation doesn't.
 - The disk unlocks with a passphrase. Once Secure Boot is on, the config can add the TPM and a PIN ([TPM unlock](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#tpm-unlock)).
-- It's opinionated: Catppuccin, Ghostty and zsh by default. Changing them takes a module of your own ([appearance](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/appearance.md)).
+- It's opinionated: one dark theme, Ghostty and zsh by default. Changing them takes a module of your own ([appearance](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/appearance.md)).
 
 ## Before you install
 
 - **Back up** anything on the disk you want to keep. The whole disk is erased.
 - In the firmware settings, **turn off Secure Boot** and boot in **UEFI** mode. To have the installer set up Secure Boot, also put the firmware in Setup Mode, ideally by deleting only the platform key (PK); the [config's steps](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#secure-boot) say where to find it, and what not to pick on a Framework.
-- **Unplug other disks** you don't mean to install on, especially one with an older Ephemeral Nix install: the new system boots by partition names that one has too, so the installer refuses while it's attached. It also refuses a disk that's part of an LVM volume group, ZFS pool or RAID array, since erasing it would break that on the other disks too.
+- **Unplug other disks** you don't mean to install on, especially one with an older Ephemeral Nix install: the new system boots by partition names that one has too, so the installer refuses while it's attached. It also refuses a disk that's part of an LVM volume group, ZFS pool, RAID array or btrfs filesystem on several disks, since erasing it would break that on the other disks too.
 - **Pick a passphrase you can type at the boot screen.** It uses the keyboard layout you choose in the installer; the installer switches to it before asking, where it can.
 - Have **Wi-Fi or a cable** ready. The installer downloads the system while it installs.
 
@@ -39,7 +39,7 @@ Machine details (hostname, user, disk, desktop) live in `settings.json`, which i
 
 ### From the ISO (easiest)
 
-Download the `.iso` and `SHA256SUMS` from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), check it, and write it to a USB stick. Each check proves something different. The checksum only catches a damaged download, since it comes from the same release as the ISO. From v3.2.4 on, `gh attestation verify` proves the ISO was built by this repo's ISO workflow, and from which commit. From v3.7.3 on, releases can't be changed once they're published, and `gh release verify-asset` proves the ISO is the one the release went out with. None of them says whether that commit is one to trust: the attestation names the commit, so compare it with `COMMIT` in [`RELEASE`](./RELEASE) on the release's tag to tie the ISO to source you can read.
+Download the `.iso` and `SHA256SUMS` from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), check it, and write it to a USB stick. Each check proves something different. The checksum only catches a damaged download, since it comes from the same release as the ISO. From v3.2.4 on, `gh attestation verify` proves the ISO was built by this repo's ISO workflow, and from which commit. From v3.7.3 on, releases can't be changed once they're published, and `gh release verify-asset` proves the ISO is the one the release went out with. None of them says whether that commit is one to trust: the attestation names the commit, so compare it with `COMMIT` in [`RELEASE`](./RELEASE) on `main`, which names the latest release, or with the commit the release's tag is on, to tie the ISO to source you can read.
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -56,7 +56,7 @@ Boot the NixOS graphical ISO in UEFI mode and connect to the network, then use o
 
 #### From a release (recommended)
 
-Take the tag and commit from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), or from [`RELEASE`](./RELEASE) on that tag, and check the clone against them:
+Take the tag and commit from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), or from [`RELEASE`](./RELEASE) on `main`, and check the clone against them:
 
 ```bash
 TAG=v3.21.6
@@ -152,7 +152,7 @@ This repo is the installer and nothing else. Its `flake.nix` is the machine flak
 ```nix
 {
   inputs = {
-    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.10.5";
+    ephemeral.url = "github:the-wittch/ephemeral-nixos-config/v6.11.0";
     # the installer runs nixpkgs tools by name
     nixpkgs.follows = "ephemeral/nixpkgs";
   };

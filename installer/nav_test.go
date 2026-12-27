@@ -1,12 +1,18 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -131,8 +137,8 @@ func TestFullInstallFlow(t *testing.T) {
 	m = press(t, m, tab, space, enter)
 	m = toReviewFromMachine(t, m)
 
-	if len(m.a.Apps) != 1 || m.a.Apps[0] != "zed" {
-		t.Errorf("apps: %v", m.a.Apps)
+	if len(m.appChoices()) != 1 || m.appChoices()[0] != "zed" {
+		t.Errorf("apps: %v", m.appChoices())
 	}
 	if m.a.Disk != "/dev/nvme0n1" || m.a.Desktop != "umbriel" || m.a.Profile != "full" {
 		t.Errorf("answers: %+v", m.a)
@@ -280,6 +286,25 @@ func TestLeavingKeepsTheInstallRunning(t *testing.T) {
 	}
 }
 
+func TestAKilledInstallEndsAsFailed(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	dryRunPause = 100 * time.Millisecond
+	m = press(t, m, down, enter)
+	m = toReviewFromMachine(t, m)
+	m = press(t, m, typed("nvme0n1"), enter)
+	wantStep(t, m, stInstalling)
+	pid, err := strconv.Atoi(readTrim(m.run.pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.Kill(-pid, syscall.SIGKILL)
+	m = waitForEnd(t, m)
+	wantStep(t, m, stFailed)
+	if !strings.Contains(m.View(), "it was killed") {
+		t.Errorf("the screen doesn't say it was killed:\n%s", m.View())
+	}
+}
+
 func waitForEnd(t *testing.T, m model) model {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -332,10 +357,55 @@ func TestAppListCanBeRetried(t *testing.T) {
 	}
 }
 
+var errNoNetwork = errors.New("dial tcp: lookup cache.nixos.org: no such host")
+
+func TestOfflineSaysWhy(t *testing.T) {
+	page := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer page.Close()
+	// what a sign-in page does to a TLS connection: a certificate that isn't the cache's
+	url := cacheURL
+	defer func() { cacheURL = url }()
+	cacheURL = page.URL
+	signIn := online()
+
+	clock := fmt.Errorf("Get: %w", &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}})
+	for _, c := range []struct {
+		err         error
+		status, fix string
+	}{
+		{errNoNetwork, "Not connected", "Connect to the internet first"},
+		{signIn, "downloads are blocked", "sign in first"},
+		{errBlocked, "downloads are blocked", "sign in first"},
+		{clock, "The date is wrong", "sudo date -s"},
+	} {
+		m := newTestModel(t)
+		m.isOnline = nil
+		m = update(t, m, onlineMsg{err: c.err})
+		if v := m.View(); !strings.Contains(v, c.status) {
+			t.Errorf("%v should show as %q:\n%s", c.err, c.status, v)
+		}
+		m = press(t, m, left, enter)
+		wantStep(t, m, stWelcome)
+		if !strings.Contains(m.note, c.fix) {
+			t.Errorf("%v: note %q, want %q", c.err, m.note, c.fix)
+		}
+	}
+}
+
+func TestLittleMemoryIsMentioned(t *testing.T) {
+	m := newTestModel(t)
+	for gib, want := range map[int]bool{4: true, 6: false, 16: false} {
+		m.memGiB = gib
+		if got := strings.Contains(m.View(), "may run out"); got != want {
+			t.Errorf("%d GiB: warned %v", gib, got)
+		}
+	}
+}
+
 func TestWelcomeOfflineOffersWiFi(t *testing.T) {
 	m := newTestModel(t)
 	m.isOnline = nil
-	m = update(t, m, onlineMsg{ok: false})
+	m = update(t, m, onlineMsg{err: errNoNetwork})
 	if welcomeItems[m.listCursor[stWelcome]] != "Connect to Wi-Fi" {
 		t.Errorf("offline, the cursor should start on Wi-Fi, got %q", welcomeItems[m.listCursor[stWelcome]])
 	}
@@ -345,7 +415,7 @@ func TestWelcomeOfflineOffersWiFi(t *testing.T) {
 		t.Error("installing offline should say why it can't")
 	}
 	m = press(t, m, right)
-	m = update(t, m, onlineMsg{ok: true})
+	m = update(t, m, onlineMsg{})
 	if m.listCursor[stWelcome] != 0 {
 		t.Error("once online, the cursor should move to Install")
 	}
@@ -371,12 +441,12 @@ func TestSecondCopyIsQuietWhileTyping(t *testing.T) {
 
 func TestOnlyTheNewestConnectionCheckCarriesOn(t *testing.T) {
 	m := newTestModel(t)
-	m = update(t, m, onlineMsg{ok: false})
+	m = update(t, m, onlineMsg{err: errNoNetwork})
 	m = update(t, m, execDoneMsg{})
-	if _, cmd := m.Update(onlineMsg{ok: false, round: 0}); cmd != nil {
+	if _, cmd := m.Update(onlineMsg{err: errNoNetwork, round: 0}); cmd != nil {
 		t.Error("a check from before nmtui should stop, not start another")
 	}
-	if _, cmd := m.Update(onlineMsg{ok: false, round: 1}); cmd == nil {
+	if _, cmd := m.Update(onlineMsg{err: errNoNetwork, round: 1}); cmd == nil {
 		t.Error("the newest check should keep going while offline")
 	}
 }
@@ -485,7 +555,7 @@ func TestSecureBootIsOfferedLast(t *testing.T) {
 	if !m.a.SecureBoot {
 		t.Fatal("space didn't tick Secure Boot")
 	}
-	if !slices.Contains(m.a.env(), "SECURE_BOOT=true") {
+	if b, err := m.a.settled().settings.json(); err != nil || !strings.Contains(string(b), `"secureBoot": true`) {
 		t.Error("install.sh isn't told about Secure Boot")
 	}
 	for mode, want := range map[bool]string{false: "isn't in Setup Mode", true: "put in the firmware now"} {
@@ -540,16 +610,16 @@ func TestAppDefaultsAndDesktops(t *testing.T) {
 	}
 
 	m = press(t, m, enter)
-	if !slices.Equal(m.a.Apps, []string{"firefox"}) {
-		t.Errorf("untouched, only the default for this desktop should be picked: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"firefox"}) {
+		t.Errorf("untouched, only the default for this desktop should be picked: %v", m.appChoices())
 	}
 
 	m = press(t, m, esc)
 	wantStep(t, m, stApps)
 	// Browsers comes first, and Firefox is its only app
 	m = press(t, m, tab, space, enter)
-	if !slices.Equal(m.a.Apps, []string{"-firefox"}) {
-		t.Errorf("an unticked default should be saved as -firefox: %v", m.a.Apps)
+	if !slices.Equal(m.appChoices(), []string{"-firefox"}) {
+		t.Errorf("an unticked default should be saved as -firefox: %v", m.appChoices())
 	}
 }
 
@@ -590,7 +660,440 @@ func TestAppSearch(t *testing.T) {
 		t.Error("esc should close the search and stay on the apps")
 	}
 	m = press(t, m, enter)
-	if !slices.Contains(m.a.Apps, "nmap") {
-		t.Errorf("the app ticked in the search should be picked: %v", m.a.Apps)
+	if !slices.Contains(m.appChoices(), "nmap") {
+		t.Errorf("the app ticked in the search should be picked: %v", m.appChoices())
+	}
+}
+
+// A model that isn't a dry run, on a fake common.sh that reads each disk's identity from a file and
+// a fake install.sh that only records that it was started.
+type fakeDisks struct {
+	t   *testing.T
+	dir string
+}
+
+func newDiskModel(t *testing.T) (model, fakeDisks) {
+	t.Helper()
+	m := newTestModel(t)
+	f := fakeDisks{t, t.TempDir()}
+	f.write("common.sh", "disk_identity() { cat \"$SCRIPT_DIR/id-${1##*/}\"; }\n")
+	f.write("install.sh", "#!/bin/sh\n[ \"$1\" = --teardown ] || echo \"$DISK_ID\" >>\""+f.dir+"/launches\"\n")
+	// hashPassword's
+	f.write("mkpasswd", "#!/bin/sh\necho '$y$hash'\n")
+	t.Setenv("PATH", f.dir+":"+os.Getenv("PATH"))
+	f.identity("first")
+	m.cfg.dryRun, m.cfg.scriptsDir = false, f.dir
+	m.run = newRunDir(true)
+	return m, f
+}
+
+func (f fakeDisks) write(name, body string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(body), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fakeDisks) identity(id string) { f.write("id-nvme0n1", id+"\n") }
+
+func (f fakeDisks) list(json string) {
+	f.t.Helper()
+	if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(json), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fakeDisks) launches() string { return readTrim(filepath.Join(f.dir, "launches")) }
+
+func toReview(t *testing.T, m model) model {
+	t.Helper()
+	m = toInstallType(t, m)
+	return toReviewFromMachine(t, press(t, m, down, enter))
+}
+
+// what can happen to the disk between picking it and typing its name; none of it may start install.sh
+func TestOnlyTheDiskThatWasPickedIsInstalledOn(t *testing.T) {
+	gone := strings.NewReplacer("nvme0n1", "nvme1n1").Replace(lsblkSample)
+	for name, change := range map[string]func(fakeDisks){
+		"another disk under the name": func(f fakeDisks) { f.identity("second") },
+		"removed":                     func(f fakeDisks) { f.list(gone); os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+		"unreadable":                  func(f fakeDisks) { os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+		"mounted since": func(f fakeDisks) {
+			f.list(strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1))
+		},
+		"other partitions than were shown": func(f fakeDisks) { f.list(strings.Replace(lsblkSample, `"label":"Windows"`, `"label":"Photos"`, 1)) },
+		"the list fails":                   func(f fakeDisks) { f.list("lsblk: failed") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			m = toReview(t, m)
+			change(f)
+			m = press(t, m, typed("nvme0n1"), enter)
+			wantStep(t, m, stDisk)
+			if m.note == "" {
+				t.Error("no word on why the disk has to be picked again")
+			}
+			// going back without picking doesn't bring the old confirmation back
+			m = press(t, m, esc)
+			wantStep(t, m, stReview)
+			m = press(t, m, enter)
+			wantStep(t, m, stReview)
+			if name == "other partitions than were shown" {
+				if v := m.reviewLines()[1].value; !strings.Contains(v, "Photos") {
+					t.Errorf("the review still shows %q", v)
+				}
+			} else {
+				m = press(t, m, typed("nvme0n1"), enter)
+				wantStep(t, m, stDisk)
+			}
+			if got := f.launches(); got != "" {
+				t.Errorf("install.sh was started for %q", got)
+			}
+		})
+	}
+}
+
+func TestTheUnchangedDiskIsInstalledOn(t *testing.T) {
+	m, f := newDiskModel(t)
+	m = waitForEnd(t, press(t, toReview(t, m), typed("nvme0n1"), enter))
+	wantStep(t, m, stDone)
+	if got := f.launches(); got != "first" {
+		t.Errorf("install.sh was started with identity %q", got)
+	}
+}
+
+func TestPickingTheNewDiskNeedsItsNameTypedAgain(t *testing.T) {
+	m, f := newDiskModel(t)
+	m = toReview(t, m)
+	f.identity("second")
+	m = press(t, m, typed("nvme0n1"), enter)
+	wantStep(t, m, stDisk)
+	m = press(t, m, enter)
+	wantStep(t, m, stReview)
+	m = press(t, m, enter)
+	wantStep(t, m, stReview)
+	if m.confirmIn.Value() != "" || f.launches() != "" {
+		t.Fatalf("picking a disk started the install: %q", f.launches())
+	}
+	m = waitForEnd(t, press(t, m, typed("nvme0n1"), enter))
+	wantStep(t, m, stDone)
+	if got := f.launches(); got != "second" {
+		t.Errorf("install.sh was started with identity %q", got)
+	}
+}
+
+// the list can be out of date too, and two disks of one model without a serial look the same on it
+func TestTheDiskPickedIsTheOneOnTheList(t *testing.T) {
+	for name, change := range map[string]func(fakeDisks){
+		"another serial":            func(f fakeDisks) { f.list(strings.ReplaceAll(lsblkSample, "S6Z1NX0W123456", "S6Z1NX0W999999")) },
+		"the same model, no serial": func(f fakeDisks) { f.identity("second") },
+		"mounted since": func(f fakeDisks) {
+			f.list(strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1))
+		},
+		"unreadable": func(f fakeDisks) { os.Remove(filepath.Join(f.dir, "id-nvme0n1")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			m = press(t, m, enter)
+			wantStep(t, m, stDisk)
+			change(f)
+			m = press(t, m, enter)
+			wantStep(t, m, stDisk)
+			if m.a.Disk != "" || m.note == "" {
+				t.Errorf("picked %q, note %q", m.a.Disk, m.note)
+			}
+		})
+	}
+}
+
+func TestTryingAgainChecksTheDiskFirst(t *testing.T) {
+	m, f := newDiskModel(t)
+	f.write("install.sh", "#!/bin/sh\n[ \"$1\" = --teardown ] || { echo \"$DISK_ID\" >>\""+f.dir+"/launches\"; exit 1; }\n")
+	m = waitForEnd(t, press(t, toReview(t, m), typed("nvme0n1"), enter))
+	wantStep(t, m, stFailed)
+	// the failed try left the disk with other partitions, which is no reason to refuse it
+	f.list(strings.Replace(lsblkSample, `"label":"Windows"`, `"label":"nixos"`, 1))
+	m = waitForEnd(t, press(t, m, enter))
+	wantStep(t, m, stFailed)
+	if got := f.launches(); got != "first\nfirst" {
+		t.Fatalf("launches: %q", got)
+	}
+	f.identity("second")
+	m = press(t, m, enter)
+	wantStep(t, m, stDisk)
+	if got := f.launches(); got != "first\nfirst" || m.note == "" {
+		t.Errorf("trying again on another disk: launches %q, note %q", got, m.note)
+	}
+}
+
+func TestTheDiskListCanBeEmpty(t *testing.T) {
+	list := func(json string) {
+		if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(json), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, json := range map[string]string{
+		"no disks":              `{"blockdevices": []}`,
+		"none that can be used": strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1),
+		"a list that fails":     "lsblk: failed",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel(t)
+			list(json)
+			for range 3 {
+				m = press(t, m, enter)
+				wantStep(t, m, stDisk)
+				m = press(t, m, up, down, enter)
+				wantStep(t, m, stDisk)
+				if v := m.View(); m.a.Disk != "" || !strings.Contains(v, "No disk can be used") && !strings.Contains(v, "Couldn't list the disks") {
+					t.Fatalf("picked %q:\n%s", m.a.Disk, v)
+				}
+				m = press(t, m, esc)
+				wantStep(t, m, stWelcome)
+			}
+			list(lsblkSample)
+			m = press(t, m, enter, enter)
+			wantStep(t, m, stDesktop)
+			if m.a.Disk != "/dev/nvme0n1" {
+				t.Errorf("picked %q once there was a disk", m.a.Disk)
+			}
+		})
+	}
+}
+
+// Whatever way the picks were changed, the review has to show what install.sh gets.
+func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
+	catalog := catalogMsg{apps: []app{
+		{ID: "firefox", Label: "Firefox", Category: "Browsers", Default: true},
+		{ID: "zed", Label: "Zed", Category: "Development"},
+		{ID: "tweaks", Label: "GNOME Tweaks", Category: "Utilities", Desktops: []string{"gnome"}, Default: true},
+		{ID: "htop", Label: "htop", Category: "Terminal", Default: true},
+	}}
+	tick := func(name string) []tea.KeyMsg { return []tea.KeyMsg{typed("/"), typed(name), tab, enter} }
+	edit := func(t *testing.T, m model, s stepID, keys ...tea.KeyMsg) model {
+		m = pickReviewLine(t, m, s)
+		m = press(t, press(t, m, enter), keys...)
+		wantStep(t, m, stReview)
+		return m
+	}
+	// back to the install type with esc, then forward again
+	retype := func(t *testing.T, m model, key tea.KeyMsg) model {
+		for m.step != stType {
+			m = press(t, m, esc)
+		}
+		m = press(t, m, key)
+		for i := 0; m.step != stReview && i < 20; i++ {
+			m = press(t, m, enter)
+		}
+		wantStep(t, m, stReview)
+		return m
+	}
+	for _, c := range []struct {
+		name         string
+		picks        []tea.KeyMsg
+		change       func(*testing.T, model) model
+		review, sent string
+	}{
+		{"untouched", nil, nil, "2: Firefox, htop", "firefox htop"},
+		{"one more", tick("zed"), nil, "3: Firefox, Zed, htop", "firefox zed htop"},
+		{"a default unticked", tick("firefox"), nil, "1: htop", "-firefox htop"},
+		{"unticked from the review, then esc", tick("zed"), func(t *testing.T, m model) model {
+			return edit(t, m, stApps, append(tick("zed"), esc)...)
+		}, "2: Firefox, htop", "firefox htop"},
+		{"unticked from the review, then enter", tick("zed"), func(t *testing.T, m model) model {
+			return edit(t, m, stApps, append(tick("zed"), enter)...)
+		}, "2: Firefox, htop", "firefox htop"},
+		{"another desktop", nil, func(t *testing.T, m model) model {
+			return edit(t, m, stDesktop, down, down, enter)
+		}, "3: Firefox, GNOME Tweaks, htop", "firefox tweaks htop"},
+		{"no desktop", tick("zed"), func(t *testing.T, m model) model {
+			m.a.Desktop = "none"
+			return m
+		}, "1: htop", "htop"},
+		{"the small install", tick("zed"), func(t *testing.T, m model) model {
+			return retype(t, m, down)
+		}, "", ""},
+		{"small, then full again", tick("zed"), func(t *testing.T, m model) model {
+			return retype(t, retype(t, m, down), up)
+		}, "3: Firefox, Zed, htop", "firefox zed htop"},
+		{"the list still loading", nil, func(t *testing.T, m model) model {
+			m.catalog, m.catalogLoading = nil, true
+			return m
+		}, "the defaults, such as Firefox", ""},
+		{"the list loaded on the review", nil, func(t *testing.T, m model) model {
+			m.catalog, m.catalogLoading = nil, true
+			return update(t, m, catalog)
+		}, "2: Firefox, htop", "firefox htop"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, f := newDiskModel(t)
+			f.write("install.sh", "#!/bin/sh\necho \"$APPS\" >\""+f.dir+"/apps\"\n")
+			m = update(t, m, catalog)
+			m = press(t, toInstallType(t, m), enter, enter)
+			wantStep(t, m, stApps)
+			m = toReviewFromMachine(t, press(t, m, append(c.picks, enter)...))
+			if c.change != nil {
+				m = c.change(t, m)
+			}
+			shown := ""
+			for _, l := range m.reviewLines() {
+				if l.label == "APPS" {
+					shown = l.value
+				}
+			}
+			m = press(t, m, tab, tab)
+			m = waitForEnd(t, press(t, m, typed("nvme0n1"), enter))
+			wantStep(t, m, stDone)
+			if sent := readTrim(filepath.Join(f.dir, "apps")); shown != c.review || sent != c.sent {
+				t.Errorf("the review shows %q, want %q; install.sh got %q, want %q", shown, c.review, sent, c.sent)
+			}
+		})
+	}
+}
+
+// after a failed install and Open a shell, or a crash, the screens start at the welcome screen again
+func TestInstallClosesWhatTheLastTryLeftOpen(t *testing.T) {
+	m := newTestModel(t)
+	dir := t.TempDir()
+	m.cfg.dryRun, m.cfg.scriptsDir = false, dir
+	script := func(body string) {
+		if err := os.WriteFile(filepath.Join(dir, "install.sh"), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script("echo 'error: /mnt has something on it that the installer did not mount' >&2; exit 1\n")
+	m = press(t, m, enter)
+	wantStep(t, m, stWelcome)
+	if !strings.Contains(m.note, "/mnt has something on it") {
+		t.Errorf("note: %q", m.note)
+	}
+	script("echo \"$*\" >" + dir + "/args\n")
+	m = press(t, m, enter)
+	wantStep(t, m, stDisk)
+	if got := readTrim(filepath.Join(dir, "args")); got != "--teardown" {
+		t.Errorf("install.sh was run with %q before listing the disks", got)
+	}
+}
+
+func TestFailedScreenSaysWhatWentWrongAndWhatChanged(t *testing.T) {
+	m := newTestModel(t)
+	m.step, m.exitCode = stFailed, 1
+	m.lines = []string{
+		"error: unable to download 'https://cache.nixos.org/x.narinfo': timed out",
+		"==> stopped before changing anything on /dev/vda",
+		"  the full output is in /tmp/ephemeral-install.log",
+	}
+	v := m.View()
+	if !strings.Contains(v, "unable to download") || !strings.Contains(v, "didn't change the disk") || strings.Contains(v, "formats the disk again") {
+		t.Errorf("stopped before partitioning:\n%s", v)
+	}
+	if m.retryCommand() != "" {
+		t.Error("nothing was downloaded to the disk yet, so there's nothing to go on with")
+	}
+	m.curStep = 3
+	m.lines = append(m.lines, "    cd / && sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos")
+	if got := m.retryCommand(); got != "sudo nixos-install --no-root-passwd --flake path:/mnt/persist/etc/nixos#nixos" || !strings.Contains(m.View(), "keeps what's already downloaded") {
+		t.Errorf("a failed build should offer to go on, got %q", got)
+	}
+	m.curStep = 1
+	if v := m.View(); !strings.Contains(v, "formats the disk again") || strings.Contains(v, "didn't change the disk") {
+		t.Errorf("stopped while partitioning:\n%s", v)
+	}
+}
+
+func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, enter, enter)
+	m = toReviewFromMachine(t, m)
+
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter)
+	wantStep(t, m, stRegion)
+	m = press(t, m, enter, enter, enter, enter)
+	wantStep(t, m, stReview)
+	if m.a.Passphrase == "" {
+		t.Fatal("the same layout shouldn't ask again")
+	}
+
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter, ctrlU, typed("de"), enter, enter, enter, enter)
+	wantStep(t, m, stSecrets)
+	if m.a.Passphrase != "" || m.secretIn[0].Value() != "" {
+		t.Error("the passphrase typed on the old layout is still there")
+	}
+	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
+	wantStep(t, m, stReview)
+}
+
+func TestReviewWontStartWithoutThePassphrase(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = press(t, m, enter, enter, enter)
+	m = toReviewFromMachine(t, m)
+	m = pickReviewLine(t, m, stRegion)
+	m = press(t, m, enter, ctrlU, typed("de"), enter, enter, enter, enter)
+	wantStep(t, m, stSecrets)
+	// back out of it without typing them
+	for m.step != stReview {
+		m = press(t, m, esc)
+	}
+	for _, l := range m.reviewLines() {
+		if l.step == stSecrets && l.value != "not set" {
+			t.Errorf("the review says %q", l.value)
+		}
+	}
+	if m.reviewFocus == 0 {
+		m = press(t, m, tab)
+	}
+	m = press(t, m, typed("vda"), enter)
+	wantStep(t, m, stSecrets)
+	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
+	wantStep(t, m, stReview)
+}
+
+func TestPassphraseScreenNamesTheLayout(t *testing.T) {
+	for _, c := range []struct{ layout, variant, live, want string }{
+		{"us", "", "", ""},
+		{"us", "dvorak", "", "can't switch to us (dvorak)"},
+		{"us", "dvorak", "us (dvorak)", "types with us (dvorak)"},
+		{"de", "", "de", "types with de"},
+		{"de", "nodeadkeys", "de", "can't switch to de (nodeadkeys)"},
+	} {
+		m := newTestModel(t)
+		m.a.Layout, m.a.Variant, m.liveLayout = c.layout, c.variant, c.live
+		lines, _ := m.viewSecrets(100)
+		out := strings.Join(lines, "\n")
+		if c.want == "" && strings.Contains(out, "This screen") {
+			t.Errorf("plain us needs no line about the layout:\n%s", out)
+		}
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s %s with %q live should say %q:\n%s", c.layout, c.variant, c.live, c.want, out)
+		}
+	}
+}
+
+func TestSmallInstallLeavesTheOptionsOut(t *testing.T) {
+	a := defaultAnswers()
+	a.SecureBoot, a.Fingerprint, a.DNS = true, true, "quad9"
+	a.Extras, a.PassAgent, a.Apps = true, true, []string{"zed"}
+	if got := a.reviewed().settled(); !got.SecureBoot || !got.Fingerprint || got.DNS != "quad9" || !got.Extras || !got.PassAgent || len(got.Apps) != 1 {
+		t.Errorf("the full install lost its options: %+v", got)
+	}
+	a.Profile = "minimal"
+	if got := a.reviewed().settled(); got.SecureBoot || got.Fingerprint || got.DNS != "" || got.Extras || got.PassAgent || got.Vault != "" || len(got.Apps) != 0 {
+		t.Errorf("the small install kept some: %+v", got)
+	}
+}
+
+func TestSwapSizeNeedsAUnit(t *testing.T) {
+	for s, ok := range map[string]bool{"4G": true, "8192M": true, "0": false, "16": false, "0G": false, "": false, "4 G": false} {
+		if (checkSwapSize(s) == nil) != ok {
+			t.Errorf("%q: %v", s, checkSwapSize(s))
+		}
+	}
+}
+
+func TestTypesLatin(t *testing.T) {
+	if !typesLatin([]byte("keycode 30 = +U+0061 +U+0041 Control_a\n")) || typesLatin([]byte("keycode 30 = +U+0444 +U+0424\n")) {
+		t.Error("a keymap has Latin letters when some key types an a")
 	}
 }

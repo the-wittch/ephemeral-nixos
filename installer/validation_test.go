@@ -114,7 +114,7 @@ func TestInheritedOverridesArentPassedOn(t *testing.T) {
 	t.Setenv("EPHEMERAL_KEEP_ME", "yes")
 	a := defaultAnswers()
 	a.Disk = "/dev/vda"
-	env := a.env()
+	env := a.env("/run/settings.json")
 	for _, kv := range env {
 		for _, key := range []string{"FORCE_DISK=", "ALLOW_DISK_IN_USE=", "ALLOW_INSTALLER_IMAGE=", "ALLOW_STORAGE_MEMBER=", "ALLOW_SAME_PARTLABELS=", "HARDWARE_CONFIG="} {
 			if strings.HasPrefix(kv, key) {
@@ -126,7 +126,7 @@ func TestInheritedOverridesArentPassedOn(t *testing.T) {
 		t.Error("an ordinary variable from the environment was dropped")
 	}
 	a.Hardware = "/etc/hardware.nix"
-	if !slices.Contains(a.env(), "HARDWARE_CONFIG=/etc/hardware.nix") {
+	if !slices.Contains(a.env("/run/settings.json"), "HARDWARE_CONFIG=/etc/hardware.nix") {
 		t.Error("hardwareConfig from the answers didn't reach install.sh")
 	}
 }
