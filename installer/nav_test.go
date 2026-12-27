@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -277,6 +279,25 @@ func TestLeavingKeepsTheInstallRunning(t *testing.T) {
 	wantStep(t, again, stDone)
 	if len(again.lines) == 0 || again.lines[0] != "==> a copy of this output goes to /tmp/ephemeral-install.log" {
 		t.Errorf("reattaching should read the output from the start, got %q", again.lines)
+	}
+}
+
+func TestAKilledInstallEndsAsFailed(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	dryRunPause = 100 * time.Millisecond
+	m = press(t, m, down, enter)
+	m = toReviewFromMachine(t, m)
+	m = press(t, m, typed("nvme0n1"), enter)
+	wantStep(t, m, stInstalling)
+	pid, err := strconv.Atoi(readTrim(m.run.pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	syscall.Kill(-pid, syscall.SIGKILL)
+	m = waitForEnd(t, m)
+	wantStep(t, m, stFailed)
+	if !strings.Contains(m.View(), "it was killed") {
+		t.Errorf("the screen doesn't say it was killed:\n%s", m.View())
 	}
 }
 

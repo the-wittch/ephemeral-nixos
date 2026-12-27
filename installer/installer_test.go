@@ -251,20 +251,28 @@ func TestDryRunNeedsThePassphrase(t *testing.T) {
 }
 
 func TestHeadlessNeedsTheDiskNamed(t *testing.T) {
-	r := runDir{dir: t.TempDir()}
-	r.pid, r.status = filepath.Join(r.dir, "pid"), filepath.Join(r.dir, "status")
-	if err := headlessReady(r, answers{Disk: "/dev/vda"}); err == nil {
+	if err := headlessReady(answers{Disk: "/dev/vda"}); err == nil {
 		t.Error("answers without confirmDisk were accepted")
 	}
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "sda"}); err == nil {
+	if err := headlessReady(answers{Disk: "/dev/vda", ConfirmDisk: "sda"}); err == nil {
 		t.Error("confirmDisk naming another disk was accepted")
 	}
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "vda"}); err != nil {
+	if err := headlessReady(answers{Disk: "/dev/vda", ConfirmDisk: "vda"}); err != nil {
 		t.Errorf("confirmDisk vda for /dev/vda: %v", err)
 	}
+}
+
+func TestOnlyOneInstallAtATime(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	r := newRunDir(true)
+	os.MkdirAll(r.dir, 0o700)
 	os.WriteFile(r.pid, []byte(strconv.Itoa(os.Getpid())), 0o600)
-	if err := headlessReady(r, answers{Disk: "/dev/vda", ConfirmDisk: "vda"}); err == nil {
+	os.WriteFile(r.out, []byte("==> the other one\n"), 0o600)
+	if err := launch(config{dryRun: true}, r, defaultAnswers()); err == nil {
 		t.Error("a second install started while one was running")
+	}
+	if got := readTrim(r.out); got != "==> the other one" {
+		t.Errorf("the running install's output was replaced: %q", got)
 	}
 }
 
@@ -278,6 +286,11 @@ func TestDied(t *testing.T) {
 	os.WriteFile(r.pid, []byte("2147483646"), 0o600)
 	if !r.died() {
 		t.Error("an install that's gone without a status didn't count as died")
+	}
+	// a full /run leaves the status empty
+	os.WriteFile(r.status, nil, 0o600)
+	if !r.died() {
+		t.Error("an install that couldn't write its status didn't count as died")
 	}
 	os.WriteFile(r.status, []byte("1\n"), 0o600)
 	if r.died() {

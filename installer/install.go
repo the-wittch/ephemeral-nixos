@@ -302,27 +302,32 @@ func newRunDir(dryRun bool) runDir {
 	return runDir{dir, filepath.Join(dir, "output"), filepath.Join(dir, "status"), filepath.Join(dir, "pid")}
 }
 
-func (r runDir) running() bool {
-	if _, err := os.Stat(r.status); err == nil {
-		return false
-	}
+// The wrapper started a session of its own, so its group is it and everything it started: an
+// install whose wrapper was killed is still going.
+func (r runDir) alive() bool {
 	pid, err := strconv.Atoi(readTrim(r.pid))
 	if err != nil || pid <= 0 {
 		return false
 	}
-	return syscall.Kill(pid, 0) == nil
+	return syscall.Kill(pid, 0) == nil || syscall.Kill(-pid, 0) == nil
 }
 
-// started, gone, and never wrote its status: killed, or out of memory
-func (r runDir) died() bool {
-	if _, err := os.Stat(r.pid); err != nil {
-		return false
-	}
-	if _, err := os.Stat(r.status); err == nil {
-		return false
-	}
-	return !r.running()
+func (r runDir) running() bool {
+	_, done := r.finished()
+	return !done && r.alive()
 }
+
+// started, gone, and never wrote its status: killed, or out of memory or space
+func (r runDir) died() bool {
+	if readTrim(r.pid) == "" || r.alive() {
+		return false
+	}
+	// after alive, since the status is the last thing it writes
+	_, done := r.finished()
+	return !done
+}
+
+var errDied = errors.New("install.sh stopped without saying how it went; it was killed, or ran out of memory or space")
 
 func (r runDir) finished() (code int, done bool) {
 	s := readTrim(r.status)
@@ -342,6 +347,10 @@ func (r runDir) finished() (code int, done bool) {
 // so nothing it runs can read them, and a question it asks by mistake ends the install instead of
 // taking the passphrase as the answer.
 func launch(cfg config, r runDir, a answers) error {
+	// another copy of the screens may have started one since this one opened
+	if r.running() {
+		return errors.New("an install is already running; start ephemeral-install without --answers to see it")
+	}
 	if err := os.RemoveAll(r.dir); err != nil {
 		return err
 	}
@@ -427,10 +436,7 @@ func (f *follower) next() []string {
 	return lines
 }
 
-func headlessReady(r runDir, a answers) error {
-	if r.running() {
-		return errors.New("an install is already running; ephemeral-install without --answers shows it")
-	}
+func headlessReady(a answers) error {
 	if a.ConfirmDisk != filepath.Base(a.Disk) {
 		return fmt.Errorf("the answers erase %s, so they need \"confirmDisk\": %q", a.Disk, filepath.Base(a.Disk))
 	}
@@ -440,7 +446,7 @@ func headlessReady(r runDir, a answers) error {
 // --answers: no screens, the output on stdout, install.sh's exit status as ours
 func runHeadless(cfg config, a answers) int {
 	r := newRunDir(cfg.dryRun)
-	if err := headlessReady(r, a); err != nil {
+	if err := headlessReady(a); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
@@ -458,6 +464,10 @@ func runHeadless(cfg config, a answers) int {
 				fmt.Println(l)
 			}
 			return code
+		}
+		if r.died() {
+			fmt.Fprintln(os.Stderr, "error:", errDied)
+			return 1
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

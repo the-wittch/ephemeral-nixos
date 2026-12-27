@@ -70,6 +70,9 @@ func (m *model) reattach() {
 }
 
 func (m *model) poll() {
+	// before the output, so the last lines, written before the status, are never missed
+	code, done := m.run.finished()
+	died := !done && m.run.died()
 	for _, line := range m.follow.next() {
 		if s := stepOf(line); s > m.curStep {
 			m.curStep = s
@@ -82,7 +85,12 @@ func (m *model) poll() {
 	if !m.showLog {
 		m.logView.GotoBottom()
 	}
-	code, done := m.run.finished()
+	if died {
+		// also when only the wrapper was killed, and install.sh went on without it to the end
+		m.lines = append(m.lines, "error: "+errDied.Error())
+		m.logView.SetContent(strings.Join(m.lines, "\n"))
+		code, done = 1, true
+	}
 	if !done {
 		return
 	}
