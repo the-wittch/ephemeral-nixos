@@ -638,6 +638,41 @@ func TestAnotherDiskUnderTheNameIsRefused(t *testing.T) {
 	}
 }
 
+func TestTheDiskListCanBeEmpty(t *testing.T) {
+	list := func(json string) {
+		if err := os.WriteFile(os.Getenv("EPHEMERAL_LSBLK_JSON"), []byte(json), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, json := range map[string]string{
+		"no disks":              `{"blockdevices": []}`,
+		"none that can be used": strings.Replace(lsblkSample, `"mountpoints":[null],"fstype":"ntfs"`, `"mountpoints":["/data"],"fstype":"ntfs"`, 1),
+		"a list that fails":     "lsblk: failed",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestModel(t)
+			list(json)
+			for range 3 {
+				m = press(t, m, enter)
+				wantStep(t, m, stDisk)
+				m = press(t, m, up, down, enter)
+				wantStep(t, m, stDisk)
+				if v := m.View(); m.a.Disk != "" || !strings.Contains(v, "No disk can be used") && !strings.Contains(v, "Couldn't list the disks") {
+					t.Fatalf("picked %q:\n%s", m.a.Disk, v)
+				}
+				m = press(t, m, esc)
+				wantStep(t, m, stWelcome)
+			}
+			list(lsblkSample)
+			m = press(t, m, enter, enter)
+			wantStep(t, m, stDesktop)
+			if m.a.Disk != "/dev/nvme0n1" {
+				t.Errorf("picked %q once there was a disk", m.a.Disk)
+			}
+		})
+	}
+}
+
 func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
 	m := toInstallType(t, newTestModel(t))
 	m = press(t, m, enter, enter, enter)

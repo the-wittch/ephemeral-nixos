@@ -13,7 +13,7 @@ func (m *model) placeDiskCursor() {
 			cur = i
 		}
 	}
-	if cur >= len(m.disks) || (cur < len(m.disks) && !m.diskUsable(m.disks[cur])) {
+	if cur < 0 || cur >= len(m.disks) || !m.diskUsable(m.disks[cur]) {
 		cur = -1
 		for i, d := range m.disks {
 			if m.diskUsable(d) {
