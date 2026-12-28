@@ -2,6 +2,12 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.25.1
+
+### Changed
+
+- New installs get config [v7.3.2](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+
 ## 3.25.0
 
 ### Added
