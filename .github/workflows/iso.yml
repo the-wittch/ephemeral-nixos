@@ -15,6 +15,11 @@ on:
 
 permissions: {}
 
+# one build of a tag at a time, or a second could replace the ISO under the first's checksum
+concurrency:
+  group: iso-${{ inputs.boot_test_only && github.run_id || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   iso:
     runs-on: ubuntu-latest
