@@ -103,16 +103,16 @@
         "zork-nix": "zork-nix"
       },
       "locked": {
-        "lastModified": 1798407134,
-        "narHash": "sha256-VBxPyRfOk/tGlR0dXwLrqvPpiJM2VgB2/TKeD0IiexQ=",
+        "lastModified": 1798487087,
+        "narHash": "sha256-noD4eAqj32aef5Z2oBlvnBlrOfhlGew0bcN9j5kleoo=",
         "owner": "the-wittch",
         "repo": "ephemeral-nixos-config",
-        "rev": "e12b12ba1890e9e27d9c79dae4630a8360f8c97a",
+        "rev": "8abd0ec8de2b8d437783d5b11a1905830e3ee118",
         "type": "github"
       },
       "original": {
         "owner": "the-wittch",
-        "ref": "v7.2.0",
+        "ref": "v7.3.2",
         "repo": "ephemeral-nixos-config",
         "type": "github"
       }
@@ -247,11 +247,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1797808816,
-        "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
+        "lastModified": 1798352418,
+        "narHash": "sha256-HyxoX4B6qSi9OVwY6Pu7vbnonVWqjkEUvfUGelIZ3W8=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
+        "rev": "6aa7b2cef3e53e8098d6f01a7dc8f54b350f4957",
         "type": "github"
       },
       "original": {
