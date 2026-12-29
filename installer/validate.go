@@ -137,11 +137,18 @@ func checkProfile(s string) error {
 	return nil
 }
 
+// The login check and mkpasswd take 511 bytes, and the prompt at boot 512.
+const maxSecret = 511
+
+var errSecretTooLong = fmt.Errorf("too long, over %d bytes", maxSecret)
+
 // disko reads them a line at a time, so a newline would split one in two
 func checkPassphrase(s, again string) error {
 	switch {
 	case len(s) < 8:
 		return fmt.Errorf("at least 8 characters")
+	case len(s) > maxSecret:
+		return errSecretTooLong
 	case strings.IndexFunc(s, isControl) >= 0:
 		return fmt.Errorf("no newlines, tabs or other control characters")
 	case again != "" && s != again:
@@ -154,6 +161,8 @@ func checkPassword(s, again string) error {
 	switch {
 	case s == "":
 		return fmt.Errorf("can't be empty")
+	case len(s) > maxSecret:
+		return errSecretTooLong
 	case strings.IndexFunc(s, isControl) >= 0:
 		return fmt.Errorf("no newlines, tabs or other control characters")
 	case again != "" && s != again:

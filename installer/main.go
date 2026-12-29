@@ -82,6 +82,9 @@ func main() {
 
 	if answersFile != "" {
 		a, err := readAnswers(answersFile)
+		if err == nil {
+			err = a.checkRegion(cfg.listsDir, "/etc/zoneinfo")
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(2)

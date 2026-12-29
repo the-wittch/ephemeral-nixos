@@ -136,6 +136,23 @@ func readAnswers(path string) (answers, error) {
 	return a, a.check()
 }
 
+// A language or time zone that looks right but doesn't exist passes the config's rules. The
+// language would stop the install after the disk is erased, and the clock would run on UTC.
+func (a answers) checkRegion(lists, zoneinfo string) error {
+	var errs []error
+	known := locales(lists)
+	if strings.HasSuffix(a.Locale, ".UTF-8") && len(known) > 0 &&
+		!slices.ContainsFunc(known, func(i item) bool { return i.Code == a.Locale }) {
+		errs = append(errs, fmt.Errorf("locale: there's no %s", a.Locale))
+	}
+	if _, err := os.Stat(zoneinfo); err == nil {
+		if _, err := os.Stat(filepath.Join(zoneinfo, a.Timezone)); err != nil {
+			errs = append(errs, fmt.Errorf("timeZone: there's no %s", a.Timezone))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // A misspelled key, such as useOpenSnitch or secureBoot, would otherwise leave its setting at
 // the default without a word.
 func checkAnswerKeys(fields map[string]json.RawMessage) error {
@@ -226,7 +243,7 @@ func (a answers) check() error {
 
 // install.sh honours these from its environment; the screens and --answers never show them, so
 // they don't pass them on from the environment the installer was started in
-var overrides = []string{"FORCE_DISK", "ALLOW_DISK_IN_USE", "ALLOW_INSTALLER_IMAGE", "ALLOW_STORAGE_MEMBER", "ALLOW_SAME_PARTLABELS", "HARDWARE_CONFIG", "DISK_ID", "PASSPHRASE_FD", "PASSWORD_HASH", "PASSWORD_HASH_FD"}
+var overrides = []string{"FORCE_DISK", "ALLOW_DISK_IN_USE", "ALLOW_INSTALLER_IMAGE", "ALLOW_STORAGE_MEMBER", "HARDWARE_CONFIG", "DISK_ID", "PASSPHRASE_FD", "PASSWORD_HASH", "PASSWORD_HASH_FD"}
 
 func inheritedEnv() []string {
 	var out []string

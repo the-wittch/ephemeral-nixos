@@ -155,7 +155,7 @@ done
 labels='/dev/vda disk-main-ESP\n/dev/vda disk-main-luks\n'
 expect "the disk's own partition labels are fine" "FAKE_LABELS='$labels' validate_partlabels /dev/vda" succeeds
 expect "another disk with the same labels is refused" "FAKE_LABELS='$labels/dev/sdb disk-main-luks\n' validate_partlabels /dev/vda" fails
-expect "ALLOW_SAME_PARTLABELS=1 lets it through" "ALLOW_SAME_PARTLABELS=1 FAKE_LABELS='$labels/dev/sdb disk-main-luks\n' validate_partlabels /dev/vda" succeeds
+expect "no variable lets it through, since disko formats by label" "FORCE_DISK=1 ALLOW_SAME_PARTLABELS=1 FAKE_LABELS='$labels/dev/sdb disk-main-luks\n' validate_partlabels /dev/vda" fails
 
 gib=$((1024 ** 3))
 expect "4G swap fits on 20G" "FAKE_SIZE=$((20 * gib)) validate_swap_fits /dev/vda 4G" succeeds

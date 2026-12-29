@@ -147,6 +147,18 @@ func (m model) keyReview(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.note = "The disk passphrase and login password have to be typed again."
 			return m, cmd
 		}
+		if m.a.optionsUnanswered() {
+			m.editing = true
+			cmd := m.goTo(stOptions)
+			m.note = "An option here still needs filling in. Enter shows which one."
+			return m, cmd
+		}
+		if m.a.serverUnanswered() {
+			m.editing = true
+			cmd := m.goTo(stServer)
+			m.note = "A server needs at least one SSH key, or nobody can log in."
+			return m, cmd
+		}
 		if m.confirmIn.Value() != filepath.Base(m.a.Disk) {
 			m.note = "Type " + filepath.Base(m.a.Disk) + " exactly to erase it."
 			return m, nil

@@ -122,6 +122,13 @@ func (m model) optErrs() (vault, socket, controld, custom error) {
 	return vault, socket, controld, custom
 }
 
+// whether a choice still lacks what it needs, as after going back out of the options with esc
+func (a answers) optionsUnanswered() bool {
+	return a.Profile == "full" && (a.DNS == "controld" && a.ControlDID == "" ||
+		a.DNS == "custom" && len(a.CustomDNS) == 0 ||
+		a.Desktop != "none" && a.SSHAgent == "custom" && a.AgentSocket == "")
+}
+
 func (m model) keyOptions(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	rows := m.optRows()
 	m.optFocus = min(m.optFocus, len(rows)-1)

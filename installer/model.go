@@ -159,6 +159,8 @@ func newSecret() textinput.Model {
 	in := newInput("", "")
 	in.EchoMode = textinput.EchoPassword
 	in.EchoCharacter = g.secret
+	// one more than what's allowed, so a longer one is refused and not cut short
+	in.CharLimit = maxSecret + 1
 	return in
 }
 
