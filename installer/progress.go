@@ -210,16 +210,6 @@ func (m model) elapsed() time.Duration {
 	return end.Sub(m.started).Round(time.Second)
 }
 
-// the title row of the install screens; framed, it's in the border instead
-func (m model) titleLines(w int) []string {
-	if m.framed {
-		return nil
-	}
-	left, right := m.crumbs()
-	left, right = sTitle.Render(left), sDim.Render(right)
-	return []string{left + spaces(max(w-lipgloss.Width(left)-lipgloss.Width(right), 1)) + right}
-}
-
 func (m model) stepList(failedAt int) []string {
 	var out []string
 	for i, s := range installSteps {
@@ -280,29 +270,37 @@ func (m model) viewEnd(w int) ([]string, string) {
 			user = "the user you picked"
 		}
 		if fp := unlockFingerprint(m.lines); fp != "" {
-			out = append(out, "   "+sText.Render("At boot, unlock the disk with your passphrase, at the keyboard or over Ethernet with"),
-				"   "+sText.Render("ssh -p 2222 root@<its address>. Check that ssh shows "+fp+" the first time."),
+			out = append(out, "   "+sText.Render("At boot, unlock the disk with your passphrase, at the keyboard or over"),
+				"   "+sText.Render("Ethernet with ssh -p 2222 root@<its address>. Check that ssh shows"),
+				"   "+sText.Render(fp+" the first time."),
 				"   "+sText.Render("Then log in as "+user+", over SSH with your key."), "")
 		} else {
 			out = append(out, "   "+sText.Render("At boot, unlock the disk with your passphrase, then log in as "+user+"."), "")
 		}
 		if m.a.SecureBoot {
-			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it has no keys yet. See", "docs/security.md at github.com/the-wittch/ephemeral-nixos-config."}
+			sb := []string{"Secure Boot: the firmware wasn't in Setup Mode, so it has no keys yet.", "See docs/security.md at github.com/the-wittch/ephemeral-nixos-config."}
 			if m.setupMode && !setupMode() {
 				sb = []string{"Secure Boot: this machine's keys are in the firmware. At the reboot, turn", "Secure Boot on in the firmware settings, and set a firmware password."}
 			}
 			out = append(out, "   "+sText.Render(sb[0]), "   "+sText.Render(sb[1]), "")
 		}
-		out = append(out, sSub.Render("After the first login"))
+		// left out where they'd push what to do next off the screen
+		more := []string{sSub.Render("After the first login")}
 		for _, c := range [][2]string{
 			{"ephemeral apps", "pick more apps"},
 			{"ephemeral setup", "change the options from this install"},
 			{"ephemeral", "every command this system adds"},
 		} {
-			out = append(out, "   "+sBlue.Render(padRight(c[0], 18))+sText.Render(c[1]))
+			more = append(more, "   "+sBlue.Render(padRight(c[0], 18))+sText.Render(c[1]))
 		}
-		out = append(out, "", sSub.Render("The config is in /persist/etc/nixos. A read-only copy of this install is kept"),
-			sSub.Render("in /persist/etc/nixos-install to rebuild back to."), "")
+		more = append(more, "")
+		config := []string{sSub.Render("The config is in /persist/etc/nixos. A read-only copy of this install is"),
+			sSub.Render("kept in /persist/etc/nixos-install to rebuild back to."), ""}
+		for _, part := range [][]string{more, config} {
+			if len(out)+len(part)+len(m.endItems()) <= m.bodyRows() {
+				out = append(out, part...)
+			}
+		}
 	} else {
 		out = append(m.titleLines(w), "")
 		out = append(out, sRed.Bold(true).Render(g.failed+" The install stopped at:")+" "+sText.Render(installSteps[m.curStep]), "")
@@ -321,15 +319,17 @@ func (m model) viewEnd(w int) ([]string, string) {
 			}
 		}
 		out = append(out, "")
-		out = append(out, m.stepList(m.curStep)...)
-		out = append(out, "")
+		// the title says which step it was; how to report it is more use on a small screen
+		if steps := m.stepList(m.curStep); len(out)+len(steps)+1+len(m.endItems())+3 <= m.bodyRows() {
+			out = append(append(out, steps...), "")
+		}
 	}
 	for i, it := range m.endItems() {
 		out = append(out, row(i == m.endSel, 28, it))
 	}
 	if m.step == stFailed {
-		out = append(out, "", sSub.Render("To report it, open an issue at github.com/the-wittch/ephemeral-nixos and attach"),
-			sSub.Render("/tmp/ephemeral-install.log. It has no passwords or passphrases in it."))
+		out = append(out, "", sSub.Render("To report it, open an issue at github.com/the-wittch/ephemeral-nixos and"),
+			sSub.Render("attach /tmp/ephemeral-install.log. It has no passwords or passphrases in it."))
 	}
 	return out, hint("enter", "select", "↑↓", "move")
 }

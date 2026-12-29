@@ -75,9 +75,7 @@ type model struct {
 	logo      [][]cell
 	spinFrame int
 	// spinFrame when the current screen appeared, for effects that play once
-	stepShown int
-	// set by View when there's room for the frame
-	framed     bool
+	stepShown  int
 	listCursor map[stepID]int
 
 	region      []*picker
@@ -150,9 +148,28 @@ func newInput(value, placeholder string) textinput.Model {
 	in.SetValue(value)
 	in.Placeholder = placeholder
 	in.CharLimit = 128
-	field := textinput.StyleState{Placeholder: sDim}
-	in.SetStyles(textinput.Styles{Focused: field, Blurred: field, Cursor: textinput.CursorStyle{Color: cAccent.pick(), Blink: true}})
+	in.SetStyles(inputStyles())
 	return in
+}
+
+func inputStyles() textinput.Styles {
+	field := textinput.StyleState{Placeholder: sDim}
+	return textinput.Styles{Focused: field, Blurred: field, Cursor: textinput.CursorStyle{Color: cAccent.pick(), Blink: true}}
+}
+
+// every text field, for when the colours change
+func (m *model) inputs() []*textinput.Model {
+	all := []*textinput.Model{&m.vaultIn, &m.socketIn, &m.controldIn, &m.customDNSIn, &m.appQuery, &m.keyIn, &m.confirmIn}
+	for _, p := range m.region {
+		all = append(all, &p.input)
+	}
+	for i := range m.machineIn {
+		all = append(all, &m.machineIn[i])
+	}
+	for i := range m.secretIn {
+		all = append(all, &m.secretIn[i])
+	}
+	return all
 }
 
 func newSecret() textinput.Model {
@@ -232,7 +249,7 @@ func newModel(cfg config) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(checkOnline(0, 0), tick())
+	return tea.Batch(checkOnline(0, 0), tick(), askBackground)
 }
 
 func checkOnline(delay time.Duration, round int) tea.Cmd {
@@ -377,6 +394,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.logView.SetHeight(max(msg.Height-10, 5))
 		// so a long key scrolls inside its field instead of off the screen
 		m.keyIn.SetWidth(max(min(msg.Width-4, frameWidth)-30, 20))
+		return m, nil
+	case tea.BackgroundColorMsg:
+		setColours(!msg.IsDark())
+		for _, in := range m.inputs() {
+			in.SetStyles(inputStyles())
+		}
 		return m, nil
 	case keysMsg:
 		return m.gotKeys(msg), nil

@@ -76,7 +76,7 @@ func (m model) viewChoice(w int) ([]string, string) {
 	for i, c := range m.choices(m.step) {
 		tag := ""
 		if c.tag != "" {
-			tag = "  " + sTag.Render(" "+c.tag+" ")
+			tag = "  " + sTag.Render(c.tag)
 		}
 		switch {
 		case m.roomy() && i == cur:

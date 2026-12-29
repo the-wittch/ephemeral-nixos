@@ -66,7 +66,8 @@ func (m model) keyWelcome(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) viewWelcome(w int) ([]string, string) {
 	var out []string
 	out = append(out, strings.Split(renderWord(m.spinFrame, m.age(), m.cfg.effects), "\n")...)
-	out = append(out, sSub.Render("NixOS on an encrypted disk, with a fresh root at every boot"), "")
+	out = append(out, "", sText.Render("NixOS on an encrypted disk, with a fresh root at every boot."))
+	out = append(out, sSub.Render("Your home folder stays, and what the config keeps. The rest of / is wiped."), "")
 
 	var status string
 	switch {
@@ -119,7 +120,8 @@ func (m model) viewWelcome(w int) ([]string, string) {
 	if m.cfg.dryRun {
 		out = append(out, sYellow.Render("Dry run: nothing is written to any disk."))
 	} else {
-		out = append(out, sSub.Render("Nothing is written to disk until you confirm on the review screen."))
+		out = append(out, sYellow.Render(g.warn)+sText.Render(" Installing erases one whole disk."),
+			sSub.Render("  Nothing is written until you type that disk's name on the last screen."))
 	}
 	if m.logo != nil {
 		logo := strings.Split(renderLogo(m.logo, m.spinFrame, m.age(), m.cfg.effects), "\n")

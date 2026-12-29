@@ -128,7 +128,15 @@ func (m model) viewDisk(w int) ([]string, string) {
 	}
 	out = append(out, sDim.Render("   "+padRight("DEVICE", 18)+padRight("SIZE", 9)+padRight("TYPE", 7)+"MODEL"))
 	cur := m.listCursor[stDisk]
+	// room for what's on the one under the cursor, which is what tells two disks apart
+	from, shown := 0, max(m.bodyRows()-len(out)-10, 3)
+	if len(m.disks) > shown {
+		from = min(max(cur-shown/2, 0), len(m.disks)-shown)
+	}
 	for i, d := range m.disks {
+		if i < from || i >= from+shown {
+			continue
+		}
 		line := padRight(d.Path, 18) + padRight(humanSize(d.Size), 9) + padRight(d.Tran, 7) + truncate(d.Model, 30)
 		switch {
 		case !m.diskUsable(d) && d.Installer:
@@ -142,6 +150,9 @@ func (m model) viewDisk(w int) ([]string, string) {
 		default:
 			out = append(out, row(i == cur, w, line))
 		}
+	}
+	if more := len(m.disks) - shown; more > 0 {
+		out = append(out, sYellow.Render("   and "+itoa(more)+" more disks, with ↑↓"))
 	}
 	if cur < 0 {
 		out = append(out, "", sYellow.Render(g.warn+" No disk can be used, for the reasons above."),
@@ -158,13 +169,21 @@ func (m model) viewDisk(w int) ([]string, string) {
 	if d.Tran == "usb" {
 		out = append(out, "", sYellow.Render(g.warn+" ")+sText.Render("This is a USB drive. Make sure it isn't one you meant to keep, such as a backup."))
 	}
-	out = append(out, "", sSub.Render("On "+d.Path+" now"))
+	out = append(out, "", sSub.Render("On "+d.Path+" now")+sDim.Render(serial(d)))
 	if len(d.Partitions) == 0 {
 		out = append(out, sDim.Render("   no partitions"))
 	}
-	for _, p := range d.Partitions {
-		line := "   " + padRight(p.Name, 14) + padRight(humanSize(p.Size), 9) + padRight(p.FSType, 8) + p.Label
-		out = append(out, sText.Render(line)+"  "+sYellow.Render(g.warn+" erased"))
+	// two lines are kept for the last one
+	parts, room := d.Partitions, max(m.bodyRows()-len(out)-2, 2)
+	if len(parts) > room {
+		parts = parts[:room-1]
+	}
+	for _, p := range parts {
+		line := "   " + padRight(p.Name, 14) + padRight(humanSize(p.Size), 9) + padRight(p.FSType, 13) + p.Label
+		out = append(out, sText.Render(truncate(line, w-10))+"  "+sYellow.Render(g.warn+" erased"))
+	}
+	if more := len(d.Partitions) - len(parts); more > 0 {
+		out = append(out, sYellow.Render("   and "+itoa(more)+" more, "+g.warn+" erased too"))
 	}
 	out = append(out, "", sSub.Render("Dual boot isn't supported. Back up anything you want to keep first."))
 	return out, hint("enter", "choose", "↑↓", "move", "esc", "back")

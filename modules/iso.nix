@@ -15,7 +15,7 @@ let
   s = name: hex tokens.surfaces.${name};
 
   live =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       installer = withSystem pkgs.stdenv.hostPlatform.system ({ config, ... }: config.packages.installer);
 
@@ -69,6 +69,11 @@ let
       programs.bash.loginShellInit = ''
         if [ "$(tty)" = /dev/tty1 ] && [ -z "''${EPHEMERAL_INSTALL_SHOWN:-}" ]; then
           export EPHEMERAL_INSTALL_SHOWN=1
+          # the font above is skipped at boot when the display's driver comes up after it
+          setfont ${config.console.font} 2>/dev/null || true
+          # too few columns for the installer on a small screen, so the kernel's smaller font there
+          read -r _ cols < <(stty size) || true
+          [ "''${cols:-80}" -ge 80 ] || setfont 2>/dev/null || true
           ephemeral-install || true
         fi
       '';

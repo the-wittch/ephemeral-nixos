@@ -14,30 +14,22 @@ import (
 type reviewLine struct {
 	label, value string
 	step         stepID
-	danger       bool
 }
 
 func (m model) reviewLines() []reviewLine {
-	d := m.target
-	diskVal := strings.TrimSpace(m.a.Disk + "  " + d.Model + "  " + humanSize(d.Size))
-	// the serial tells apart two disks of the same model and size, right where the name is typed
-	if d.Serial != "" {
-		diskVal += "  serial " + d.Serial
-	}
-	lines := []reviewLine{{"DISK", diskVal + "  erased", stDisk, true}, {"ON IT", onDisk(d), stDisk, true}}
-	lines = append(lines, reviewLine{"DESKTOP", m.labelFor(stDesktop), stDesktop, false})
+	lines := []reviewLine{{"DESKTOP", m.labelFor(stDesktop), stDesktop}}
 	if m.hasGPU {
 		gfx := "NVIDIA's " + m.a.Nvidia + " driver"
 		if m.a.Nvidia == "none" {
 			gfx = "NVIDIA card, on the open-source nouveau driver"
 		}
-		lines = append(lines, reviewLine{"GRAPHICS", gfx, stGraphics, false})
+		lines = append(lines, reviewLine{"GRAPHICS", gfx, stGraphics})
 	}
 	region := m.a.Layout
 	if m.a.Variant != "" {
 		region += " (" + m.a.Variant + ")"
 	}
-	lines = append(lines, reviewLine{"REGION", region + " · " + m.a.Locale + " · " + m.a.Timezone, stRegion, false})
+	lines = append(lines, reviewLine{"REGION", region + " · " + m.a.Locale + " · " + m.a.Timezone, stRegion})
 	if m.a.Profile == "full" {
 		var opts []string
 		if m.a.Extras {
@@ -71,7 +63,7 @@ func (m model) reviewLines() []reviewLine {
 		if len(opts) > 0 {
 			v += ", with " + strings.Join(opts, ", ")
 		}
-		lines = append(lines, reviewLine{"INSTALL", v, stOptions, false})
+		lines = append(lines, reviewLine{"INSTALL", v, stOptions})
 		apps := "none"
 		var names []string
 		chosen := m.appChoices()
@@ -85,12 +77,12 @@ func (m model) reviewLines() []reviewLine {
 		} else if len(m.catalog) == 0 && m.a.Desktop != "none" {
 			apps = "the defaults, such as Firefox"
 		}
-		lines = append(lines, reviewLine{"APPS", apps, stApps, false})
+		lines = append(lines, reviewLine{"APPS", apps, stApps})
 	} else {
-		lines = append(lines, reviewLine{"INSTALL", "Small; the rest later with ephemeral setup", stType, false})
+		lines = append(lines, reviewLine{"INSTALL", "Small; the rest later with ephemeral setup", stType})
 	}
 	lines = append(lines,
-		reviewLine{"MACHINE", m.a.Hostname + " · " + m.a.Username + " · " + m.a.Swap + " swap", stMachine, false},
+		reviewLine{"MACHINE", m.a.Hostname + " · " + m.a.Username + " · " + m.a.Swap + " swap", stMachine},
 	)
 	secrets := "disk passphrase and login password set"
 	if m.a.Passphrase == "" || m.a.Password == "" {
@@ -105,10 +97,40 @@ func (m model) reviewLines() []reviewLine {
 		server = "SSH with " + keys + ", unlocked over SSH after a reboot"
 	}
 	lines = append(lines,
-		reviewLine{"SERVER", server, stServer, false},
-		reviewLine{"SECRETS", secrets, stSecrets, false},
+		reviewLine{"SERVER", server, stServer},
+		reviewLine{"SECRETS", secrets, stSecrets},
+		// last, next to where its name is typed; diskLines draws it
+		reviewLine{"DISK", m.a.Disk, stDisk},
 	)
 	return lines
+}
+
+// the serial tells apart two disks of the same model and size
+func serial(d disk) string {
+	if d.Serial == "" {
+		return ""
+	}
+	return "  serial " + d.Serial
+}
+
+// The disk to erase, in full: a long name goes on another line rather than being cut. Only the
+// list of what's on it is, after it says that all of it is erased.
+func (m model) diskLines(w int) []string {
+	d := m.target
+	wrap := func(s string) []string {
+		return strings.Split(lipgloss.NewStyle().Width(w).Render(strings.TrimSpace(s)), "\n")
+	}
+	id := strings.TrimSpace(d.Model+"  "+humanSize(d.Size)) + serial(d)
+	if lipgloss.Width(id) > w {
+		id = strings.Replace(id, "  serial ", "\nserial ", 1)
+	}
+	out := wrap(id)
+	on := wrap(onDisk(d))
+	if len(on) > 2 {
+		on = []string{on[0], truncate(strings.TrimSpace(on[1])+strings.Repeat(" ", w), w)}
+	}
+	out = append(out, on...)
+	return append(out, wrap("It becomes a 1G boot partition; the rest is encrypted, with "+m.a.Swap+" of swap.")...)
 }
 
 func (m model) keyReview(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -122,11 +144,14 @@ func (m model) keyReview(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.confirmIn.Blur()
 		return m, nil
 	case "up":
-		m.reviewFocus = 0
-		m.confirmIn.Blur()
-		if m.reviewSel > 0 {
+		if m.reviewFocus == 1 {
+			// the disk, right above it
+			m.reviewSel = len(lines) - 1
+		} else if m.reviewSel > 0 {
 			m.reviewSel--
 		}
+		m.reviewFocus = 0
+		m.confirmIn.Blur()
 		return m, nil
 	case "down":
 		if m.reviewFocus == 0 && m.reviewSel < len(lines)-1 {
@@ -179,41 +204,56 @@ func (m model) keyReview(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) viewReview(w int) ([]string, string) {
-	out := m.header(w)
-	out = append(out, sBold.Render("Check everything.")+" "+sSub.Render("Nothing has been written yet. Pick a line to change it."), "")
+	head := append(m.header(w), sBold.Render("Check everything.")+" "+sSub.Render("Nothing has been written yet. Pick a line to change it."))
 	lines := m.reviewLines()
-	// the header, the lines, the confirmation box and the dry-run line
-	spaced := m.roomy() && 5+2*len(lines)+5 <= m.bodyRows()
-	for i, l := range lines {
-		val := truncate(l.value, w-16)
-		if l.danger {
-			val = sRed.Render(val)
+	settings, last := lines[:len(lines)-1], len(lines)-1
+	mark := func(on bool) string {
+		if on {
+			return sAccent.Render(" " + g.cursor + " ")
 		}
-		line := sDim.Render(padRight(l.label, 10)) + val
-		if m.reviewFocus == 0 && i == m.reviewSel {
-			out = append(out, sSel.Render(" "+g.cursor+" ")+line+"   "+sDim.Render("enter to change"))
-		} else {
-			out = append(out, "   "+line)
-		}
-		if spaced {
-			out = append(out, "")
-		}
+		return "   "
 	}
+
+	onDisk := m.reviewFocus == 0 && m.reviewSel == last
 	name := filepath.Base(m.a.Disk)
-	prompt := "Type " + sRed.Bold(true).Render(name) + " to erase it and install:  "
-	box := lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(cDim.pick()).Padding(0, 1).Width(w)
-	if m.reviewFocus == 1 {
-		box = box.BorderForeground(cAccent.pick())
+	erase := []string{"", mark(onDisk) + sRed.Bold(true).Render(g.warn+" ERASES ALL OF "+m.a.Disk)}
+	if onDisk {
+		erase[1] += "   " + sDim.Render("enter to change")
 	}
-	if !spaced {
-		out = append(out, "")
+	for _, l := range m.diskLines(w - 5) {
+		erase = append(erase, "     "+sText.Render(l))
 	}
-	out = append(out, strings.Split(sSub.Width(w).Render(m.a.Disk+" becomes a 1G boot partition and the rest encrypted, with a "+m.a.Swap+" swap file inside."), "\n")...)
-	out = append(out, strings.Split(box.Render(prompt+m.confirmIn.View()), "\n")...)
+	prompt := sText.Render("Type ") + sRed.Bold(true).Render(name) + sText.Render(" to erase it and install:  ")
+	if len(head)+len(settings)+len(erase)+4 <= m.bodyRows() {
+		erase = append(erase, "")
+	}
+	erase = append(erase, mark(m.reviewFocus == 1)+prompt+m.confirmIn.View())
 	if m.cfg.dryRun {
-		out = append(out, sYellow.Render("Dry run: install.sh won't run."))
+		erase = append(erase, sYellow.Render("   Dry run: install.sh won't run."))
 	}
-	return out, hint("↑↓", "pick a line", "enter", "change it / install", "tab", "switch", "esc", "back")
+
+	// the disk and the confirmation are always there; the settings scroll when they don't fit
+	room := max(m.bodyRows()-len(head)-len(erase), 0)
+	if len(settings) < room {
+		head = append(head, "")
+		room--
+	}
+	from, all := 0, len(settings)
+	if all > room {
+		from = min(max(m.reviewSel-room/2, 0), all-room)
+		settings = settings[from : from+room]
+		head[len(head)-1] = sBold.Render("Check everything.") + " " + sSub.Render(fmt.Sprintf("Nothing has been written yet. %d of %d lines; ↑↓ for the rest.", room, all))
+	}
+	out := head
+	for i, l := range settings {
+		on := m.reviewFocus == 0 && from+i == m.reviewSel
+		value := sText.Render(truncate(l.value, w-14))
+		if on {
+			value = sText.Render(truncate(l.value, w-32)) + "   " + sDim.Render("enter to change")
+		}
+		out = append(out, mark(on)+sSub.Render(padRight(l.label, 10))+value)
+	}
+	return append(out, erase...), hint("↑↓", "pick a line", "enter", "change it / install", "tab", "switch", "esc", "back")
 }
 
 // onDisk says what's on the disk now, all of which the install erases

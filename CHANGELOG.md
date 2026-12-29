@@ -2,6 +2,19 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.26.0
+
+### Changed
+
+- New installs get config [v7.4.0](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+- The last screen before installing ends with the disk that will be erased, with its model, size and serial number, and fits in 80×24 without cutting anything off.
+- The colours read on a light terminal too.
+
+### Fixed
+
+- The larger console font loads on the ISO, and a small screen gets one that fits 80 columns.
+- With many disks, the list scrolls. A partition's type and name no longer run together.
+
 ## 3.25.2
 
 ### Breaking

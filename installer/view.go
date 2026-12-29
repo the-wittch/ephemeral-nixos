@@ -29,7 +29,6 @@ func (m model) screen() string {
 			sText.Render(fmt.Sprintf("Make the window at least 80×24 (it's %d×%d).", m.width, m.height)))
 	}
 	w := min(m.width-4, frameWidth)
-	m.framed = m.roomy() && m.width >= 90
 	var body []string
 	var hints string
 	switch m.step {
@@ -75,9 +74,6 @@ func (m model) screen() string {
 	}
 	body = append(body, foot...)
 	content := lipgloss.NewStyle().Width(w).Render(strings.Join(body, "\n"))
-	if m.framed {
-		content = m.frame(w, content)
-	}
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
 }
 
@@ -97,9 +93,6 @@ func (m model) roomy() bool { return m.height >= 30 }
 
 // the lines a screen has, above the error line and the keys
 func (m model) bodyRows() int {
-	if m.framed {
-		return m.height - 2 - 4 - 2
-	}
 	if m.roomy() {
 		return m.height - 2 - 4
 	}
@@ -131,7 +124,7 @@ func (m model) stepNumber() (n, of int) {
 	return n, len(steps)
 }
 
-// what goes on the title row, or in the top of the frame
+// what goes on the title row
 func (m model) crumbs() (left, right string) {
 	switch m.step {
 	case stWelcome:
@@ -156,13 +149,14 @@ func (m model) header(w int) []string {
 	n, of := m.stepNumber()
 	done := w * n / max(of, 1)
 	bar := sAccent.Render(strings.Repeat(g.barOn, done)) + sDim.Render(strings.Repeat(g.barOff, w-done))
-	if m.framed {
-		return []string{bar, ""}
-	}
+	return append(m.titleLines(w), bar, "")
+}
+
+// the title row, which the install screens have without the steps' bar
+func (m model) titleLines(w int) []string {
 	left, right := m.crumbs()
-	left, right = sTitle.Render(left), sDim.Render(right)
-	gap := max(w-lipgloss.Width(left)-lipgloss.Width(right), 1)
-	return []string{left + spaces(gap) + right, bar, ""}
+	left, right = sTitle.Render(left), sSub.Render(right)
+	return []string{left + spaces(max(w-lipgloss.Width(left)-lipgloss.Width(right), 1)) + right}
 }
 
 func (m model) spin() string { return sAccent.Render(g.spinner[m.spinFrame%len(g.spinner)]) }
@@ -223,21 +217,4 @@ func fieldHints(last bool) string {
 		return hint("type", "to fill it in", "enter", "next step", "↑↓", "move", "esc", "back")
 	}
 	return hint("type", "to fill it in", "enter", "next field", "↑↓", "move", "esc", "back")
-}
-
-// A line border round the screen, with the title and the step set into its top edge.
-func (m model) frame(w int, content string) string {
-	left, right := m.crumbs()
-	top := sDim.Render("┌" + strings.Repeat("─", w+2) + "┐")
-	if left != "" {
-		fill := max(w-lipgloss.Width(left)-lipgloss.Width(right)-4, 1)
-		top = sDim.Render("┌─ ") + sTitle.Render(left) + sDim.Render(" "+strings.Repeat("─", fill)+" ") +
-			sDim.Render(right) + sDim.Render(" ─┐")
-	}
-	lines := []string{top}
-	for _, l := range strings.Split(content, "\n") {
-		lines = append(lines, sDim.Render("│ ")+padRight(l, w)+sDim.Render(" │"))
-	}
-	lines = append(lines, sDim.Render("└"+strings.Repeat("─", w+2)+"┘"))
-	return strings.Join(lines, "\n")
 }

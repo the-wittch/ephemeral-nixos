@@ -170,7 +170,7 @@ func (p *picker) listView(width int) []string {
 		}
 	}
 	if n := len(p.matches) - (start + pickerRows); n > 0 {
-		out = append(out, sDim.Render(spaces(3)+"…and "+itoa(n)+" more; keep typing"))
+		out = append(out, sDim.Render(spaces(3)+"and "+itoa(n)+" more; keep typing"))
 	}
 	return out
 }
