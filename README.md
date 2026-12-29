@@ -69,8 +69,8 @@ Boot the NixOS graphical ISO in UEFI mode and connect to the network, then use o
 Take the tag and commit from the latest [release](https://github.com/the-wittch/ephemeral-nixos/releases), or from [`RELEASE`](./RELEASE) on `main`, and check the clone against them:
 
 ```bash
-TAG=v3.25.2
-REV=531d86a210e4adb4031ab8bac540599626ccff4c
+TAG=v3.26.0
+REV=a92d9013331cfa7f70031c1874a23541834013d6
 git clone --branch "$TAG" --depth 1 https://github.com/the-wittch/ephemeral-nixos.git ~/nix
 cd ~/nix
 [[ $(git rev-parse HEAD) == "$REV" ]] || echo "hash mismatch, stop here"
@@ -80,15 +80,15 @@ sudo ./scripts/tui.sh
 Or let the bootstrap script clone and check it:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.25.2/scripts/bootstrap-tui.sh -o /tmp/bootstrap-tui.sh
-sudo env TAG=v3.25.2 EXPECTED_REV=531d86a210e4adb4031ab8bac540599626ccff4c bash /tmp/bootstrap-tui.sh
+curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.26.0/scripts/bootstrap-tui.sh -o /tmp/bootstrap-tui.sh
+sudo env TAG=v3.26.0 EXPECTED_REV=a92d9013331cfa7f70031c1874a23541834013d6 bash /tmp/bootstrap-tui.sh
 ```
 
 Without the menus, with plain questions instead; what those skip is at the end of the next section:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.25.2/scripts/bootstrap.sh -o /tmp/bootstrap.sh
-sudo env TAG=v3.25.2 EXPECTED_REV=531d86a210e4adb4031ab8bac540599626ccff4c SWAP_SIZE=4G bash /tmp/bootstrap.sh /dev/vda
+curl -fsSL https://raw.githubusercontent.com/the-wittch/ephemeral-nixos/v3.26.0/scripts/bootstrap.sh -o /tmp/bootstrap.sh
+sudo env TAG=v3.26.0 EXPECTED_REV=a92d9013331cfa7f70031c1874a23541834013d6 SWAP_SIZE=4G bash /tmp/bootstrap.sh /dev/vda
 ```
 
 Release tags are signed, so GitHub shows them as Verified. [Weekly releases](docs/development.md) are tagged by CI and aren't signed. From v3.7.3 on, GitHub signs a record of every release's tag and files instead, which `gh release verify "$TAG" -R the-wittch/ephemeral-nixos` checks. Checking the commit hash as above works for every release.
