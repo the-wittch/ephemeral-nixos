@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"image/color"
 	"os"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // The colours are the config's design tokens, as the ephemeral command's are, so the installer
@@ -17,7 +20,7 @@ func TestTheColoursAreTheConfigsTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type colour struct{ Dark, ANSI256 string }
+	type colour struct{ Dark, Light, ANSI256, ANSI256Light string }
 	var tokens struct {
 		Terminal map[string]colour
 		Surfaces map[string]colour
@@ -25,24 +28,49 @@ func TestTheColoursAreTheConfigsTokens(t *testing.T) {
 	if err := json.Unmarshal(raw, &tokens); err != nil {
 		t.Fatal(err)
 	}
-	check := func(name string, got completeColor, want colour, slot bool) {
-		t.Helper()
-		if want.Dark == "" {
-			t.Errorf("%s: no such token in the config's file", name)
-			return
-		}
-		if got.TrueColor != want.Dark || (slot && got.ANSI256 != want.ANSI256) {
-			t.Errorf("%s: theme.go has %s/%s, the token is %s/%s", name, got.TrueColor, got.ANSI256, want.Dark, want.ANSI256)
-		}
-	}
-	for name, c := range map[string]completeColor{
-		"muted": cSub, "faint": cDim, "surfaceSelected": cSurface, "brandPrimary": cAccent,
+	for name, got := range map[string]token{
+		"muted": cSub, "faint": cDim, "brandPrimary": cAccent,
 		"brandSecondary": cBlue, "success": cGreen, "warning": cYellow, "critical": cRed,
 	} {
-		check(name, c, tokens.Terminal[name], true)
+		want := tokens.Terminal[name]
+		if want.Dark == "" {
+			t.Errorf("%s: no such token in the config's file", name)
+			continue
+		}
+		if name == "faint" && want.ANSI256 == "60" {
+			want.ANSI256 = "244" // releases up to 7.3.3 have one that's hard to read
+		}
+		if got.dark.TrueColor != want.Dark || got.dark.ANSI256 != want.ANSI256 || got.light.TrueColor != want.Light ||
+			// releases up to 7.3.3 have no slot for a light background
+			(want.ANSI256Light != "" && got.light.ANSI256 != want.ANSI256Light) {
+			t.Errorf("%s: theme.go has %+v, the token is %+v", name, got, want)
+		}
 	}
-	// these two are the page's own, which the ephemeral command leaves to the terminal, so the
-	// token file has no 256-colour slot for them
-	check("background", cBase, tokens.Surfaces["background"], false)
-	check("text", cText, tokens.Surfaces["text"], false)
+	if want := tokens.Surfaces["background"].Dark; cBase.dark.TrueColor != want {
+		t.Errorf("background: theme.go has %s, the token is %s", cBase.dark.TrueColor, want)
+	}
+}
+
+func TestTheTerminalsAnswerPicksTheShades(t *testing.T) {
+	defer setColours(false)
+	m := newTestModel(t)
+	m = update(t, m, tea.BackgroundColorMsg{Color: color.White})
+	if !lightBackground {
+		t.Error("a white background should get the light shades")
+	}
+	for i, in := range m.inputs() {
+		if in.Styles().Cursor.Color != cAccent.light.pick() {
+			t.Errorf("field %d still has the dark background's cursor", i)
+		}
+	}
+	update(t, m, tea.BackgroundColorMsg{Color: color.Black})
+	if lightBackground {
+		t.Error("a black background should get the dark shades")
+	}
+	for _, term := range []string{"linux", "vt220"} {
+		t.Setenv("TERM", term)
+		if askBackground() != nil {
+			t.Errorf("%s doesn't answer, so it shouldn't be asked", term)
+		}
+	}
 }

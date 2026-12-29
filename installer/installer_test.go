@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestPassphraseChecks(t *testing.T) {
@@ -467,18 +470,60 @@ func TestTheReviewNamesTheDiskBySerialAndSaysWhatsOnIt(t *testing.T) {
 	m := newTestModel(t)
 	m.target, m.a.Disk = disks[0], disks[0].Path
 	lines := m.reviewLines()
-	if lines[0].label != "DISK" || !strings.Contains(lines[0].value, "serial S6Z1NX0W123456") || !lines[0].danger {
-		t.Fatalf("DISK line %+v", lines[0])
+	if last := lines[len(lines)-1]; last.label != "DISK" || last.step != stDisk {
+		t.Fatalf("the disk isn't the last line, next to where its name is typed: %+v", last)
 	}
-	if lines[1].label != "ON IT" || lines[1].value != "2 partitions, all erased: EFI 512M vfat, Windows 300G ntfs" ||
-		!lines[1].danger || lines[1].step != stDisk {
-		t.Fatalf("ON IT line %+v", lines[1])
+	said := strings.Join(m.diskLines(70), "\n")
+	for _, want := range []string{"serial S6Z1NX0W123456", "2 partitions, all erased: EFI 512M vfat, Windows 300G ntfs"} {
+		if !strings.Contains(said, want) {
+			t.Fatalf("no %q in\n%s", want, said)
+		}
 	}
 	// a disk without a serial doesn't get an empty one, and one with nothing on it says so
 	m.target = disk{Path: "/dev/vda", Model: "QEMU disk", Size: 32 << 30}
 	m.a.Disk = "/dev/vda"
-	lines = m.reviewLines()
-	if strings.Contains(lines[0].value, "serial") || lines[1].value != "no partitions" {
-		t.Fatalf("an empty disk: %+v %+v", lines[0], lines[1])
+	said = strings.Join(m.diskLines(70), "\n")
+	if strings.Contains(said, "serial") || !strings.Contains(said, "no partitions") {
+		t.Fatalf("an empty disk:\n%s", said)
 	}
+}
+
+// The longest type lsblk names is an encrypted partition's, which an earlier install leaves.
+func TestAPartitionsTypeAndNameStayApart(t *testing.T) {
+	m := newTestModel(t)
+	m.disks = []disk{{Path: "/dev/vda", Size: 64 << 30, Partitions: []partition{{Name: "vda2", Label: "disk-main-luks", Size: 63 << 30, FSType: "crypto_LUKS"}}}}
+	m.step = stDisk
+	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "crypto_LUKS  disk-main-luks  ") {
+		t.Errorf("the columns run together in\n%s", v)
+	}
+}
+
+// On the smallest screen, with everything there is to review and a dry run's line under it, the
+// settings scroll and what's erased is still there whole.
+func TestTheReviewNeverCutsTheDisk(t *testing.T) {
+	m := newTestModel(t)
+	m.hasGPU, m.a.Nvidia, m.a.Profile, m.a.Server = true, "open", "full", true
+	m.a.Disk = "/dev/nvme10n1"
+	m.target = disk{Path: m.a.Disk, Model: "Samsung SSD 990 PRO with Heatsink 4TB", Serial: strings.Repeat("S7KH", 8) + "END", Size: 4 << 40}
+	for i := range 12 {
+		m.target.Partitions = append(m.target.Partitions, partition{Name: "p" + itoa(i), Label: "A long label " + itoa(i), Size: 1 << 30, FSType: "ntfs"})
+	}
+	m.step = stReview
+	for _, size := range [][2]int{{80, 24}, {81, 30}, {200, 60}} {
+		m = update(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for sel := range m.reviewLines() {
+			m.reviewFocus, m.reviewSel = 0, sel
+			v := ansi.Strip(m.View().Content)
+			for _, want := range []string{"ERASES ALL OF /dev/nvme10n1", m.target.Model, "4T", m.target.Serial, "12 partitions, all erased", "Type nvme10n1 to erase it", "Dry run", m.reviewLines()[sel].label} {
+				if want != "DISK" && !strings.Contains(v, want) {
+					t.Fatalf("%v, line %d: no %q in\n%s", size, sel, want, v)
+				}
+			}
+			if n := strings.Count(v, "\n") + 1; n != size[1] {
+				t.Fatalf("%v: %d rows", size, n)
+			}
+		}
+	}
+
 }

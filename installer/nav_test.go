@@ -107,7 +107,7 @@ func toReviewFromMachine(t *testing.T, m model) model {
 	return m
 }
 
-// up leaves the confirmation for the list, which starts at its first line
+// up leaves the confirmation for the list, from its last line, the disk
 func pickReviewLine(t *testing.T, m model, s stepID) model {
 	t.Helper()
 	m = press(t, m, up)
@@ -115,7 +115,7 @@ func pickReviewLine(t *testing.T, m model, s stepID) model {
 		if m.reviewLines()[m.reviewSel].step == s {
 			return m
 		}
-		m = press(t, m, down)
+		m = press(t, m, up)
 	}
 	t.Fatalf("no review line for %q", stepName[s])
 	return m
@@ -519,12 +519,12 @@ func TestEffects(t *testing.T) {
 
 	m = update(t, m, tea.WindowSizeMsg{Width: 113, Height: 32})
 	m = toInstallType(t, m)
-	if !strings.Contains(ansi.Strip(m.View().Content), "┌─ Ephemeral Nix") {
-		t.Error("a roomy screen should have the frame with the title in it")
-	}
-	m = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if strings.Contains(m.View().Content, "┌") {
-		t.Error("80x24 has no room for the frame")
+	for _, size := range []tea.WindowSizeMsg{{Width: 113, Height: 32}, {Width: 80, Height: 24}} {
+		m = update(t, m, size)
+		v := ansi.Strip(m.View().Content)
+		if !strings.Contains(v, "Ephemeral Nix") || !strings.Contains(v, "· Install type") {
+			t.Errorf("no title and step at %dx%d:\n%s", size.Width, size.Height, v)
+		}
 	}
 }
 
@@ -758,7 +758,7 @@ func TestOnlyTheDiskThatWasPickedIsInstalledOn(t *testing.T) {
 			m = press(t, m, enter)
 			wantStep(t, m, stReview)
 			if name == "other partitions than were shown" {
-				if v := m.reviewLines()[1].value; !strings.Contains(v, "Photos") {
+				if v := onDisk(m.target); !strings.Contains(v, "Photos") || !strings.Contains(m.View().Content, "Photos") {
 					t.Errorf("the review still shows %q", v)
 				}
 			} else {
@@ -1043,6 +1043,65 @@ func TestLayoutChangeAsksForThePassphraseAgain(t *testing.T) {
 	}
 	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
 	wantStep(t, m, stReview)
+}
+
+func TestUpFromTheConfirmationGoesToTheDisk(t *testing.T) {
+	m := newTestModel(t)
+	m.disks, _ = listDisks()
+	m.step, m.target = stReview, m.disks[0]
+	m.a.Disk = m.target.Path
+	m.enter()
+	m.reviewFocus = 1
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if got := m.reviewLines()[m.reviewSel].label; got != "DISK" || m.reviewFocus != 0 {
+		t.Errorf("up from the confirmation is on %s, focus %d", got, m.reviewFocus)
+	}
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	if got := m.reviewLines()[m.reviewSel].label; got != "SECRETS" {
+		t.Errorf("then %s", got)
+	}
+}
+
+// at 80×24 what to do next is always there, and so is the disk the cursor is on
+func TestNothingToChooseFallsOffASmallScreen(t *testing.T) {
+	size := tea.WindowSizeMsg{Width: 80, Height: 24}
+	m := update(t, newTestModel(t), size)
+	m.step, m.a.Server, m.a.SecureBoot = stDone, true, true
+	m.lines = []string{"256 SHA256:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq initrd (ED25519)"}
+	if fp := unlockFingerprint(m.lines); fp == "" {
+		t.Fatal("no fingerprint, so this isn't the longest screen")
+	}
+	for _, step := range []stepID{stDone, stFailed} {
+		m.step = step
+		v := ansi.Strip(m.View().Content)
+		if n := strings.Count(v, "\n") + 1; n != size.Height {
+			t.Errorf("step %d: %d rows, not %d:\n%s", step, n, size.Height, v)
+		}
+		for _, it := range m.endItems() {
+			if !strings.Contains(v, it) {
+				t.Errorf("step %d: no %q in\n%s", step, it, v)
+			}
+		}
+		if step == stFailed && !strings.Contains(v, "To report it") {
+			t.Errorf("no way to report it in\n%s", v)
+		}
+	}
+	m.step = stDisk
+	disks, err := listDisks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := disks[0]
+	for i := range 16 {
+		one.Path = fmt.Sprintf("/dev/sd%c", 'a'+i)
+		m.disks = append(m.disks, one)
+	}
+	for i, d := range m.disks {
+		m.listCursor[stDisk] = i
+		if v := ansi.Strip(m.View().Content); !strings.Contains(v, g.cursor+" "+d.Path) || !strings.Contains(v, "On "+d.Path+" now") {
+			t.Errorf("%s isn't there whole in\n%s", d.Path, v)
+		}
+	}
 }
 
 func TestReviewWontStartWithoutThePassphrase(t *testing.T) {

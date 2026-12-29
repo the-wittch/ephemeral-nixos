@@ -2,30 +2,40 @@
 
 [![CI](https://github.com/the-wittch/ephemeral-nixos/actions/workflows/ci.yml/badge.svg)](https://github.com/the-wittch/ephemeral-nixos/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/the-wittch/ephemeral-nixos)](https://github.com/the-wittch/ephemeral-nixos/releases/latest)
 
-<img width="1920" height="1080" alt="The Ephemeral Nix wallpaper: a neon NixOS snowflake breaking up into pixels above EPHEMERAL NIX" src="docs/images/wallpaper.png" />
+**Rebuilt from nothing.** This installs NixOS on an encrypted disk where every boot starts with a fresh `/`. Your home folder and a short list of system paths are kept, and the rest is built again from a config you can read.
 
-An installer for NixOS on an encrypted btrfs disk where every boot starts with a fresh `/`. Only `/home` and a short list of system paths are kept, on `/persist`. The previous `/` can still be looked at until the next boot, or for about a day. You pick Plasma, GNOME, niri or Umbriel (both with Noctalia) during the install.
+![The installer's last screen: every answer, then the disk that will be erased, by name, size and serial number, and a line to type its name on](docs/images/installer-review.png)
 
-More at [ephemeral-nix.sh](https://ephemeral-nix.sh/).
+[Download](https://github.com/the-wittch/ephemeral-nixos/releases/latest) · [Website](https://ephemeral-nix.sh/) · [What a machine gets](https://github.com/the-wittch/ephemeral-nixos-config#readme) · [Troubleshooting](docs/troubleshooting.md)
 
-```
-disk ─ ESP (/boot, 1G)
-     └ LUKS2 ─ btrfs: root, root-blank, nix, persist, log, swap
-```
-
-Machine details (hostname, user, disk, desktop) live in `settings.json`, which is gitignored. The login password hash lives in `/persist/passwords/`, never in the flake.
+> [!WARNING]
+> Installing erases the whole disk you pick, and there's no dual boot. Reinstalling erases it again, your kept files included. [Back up](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first.
 
 > [!NOTE]
 > Ephemeral Nix is a solo passion project. I read every issue and get to each one as quickly as I can, but there's one of me, so there's no set response time.
 
+## Pick a desktop
+
+![The installer's desktop screen, with a line on each choice](docs/images/installer-desktop.png)
+
+| Desktop | What it is |
+|---|---|
+| **Plasma** | KDE's desktop, tiling with Krohnkite, its colours from the wallpaper |
+| **GNOME** | much as it comes, with tray icons |
+| **niri** | a scrolling window manager, with the Noctalia shell |
+| **Umbriel** | a newer one, also with Noctalia; it may still change |
+| **None** | a server you reach over SSH |
+
+The [config's README](https://github.com/the-wittch/ephemeral-nixos-config#four-desktops) has a picture of each. You can change your mind later with `ephemeral setup`, and your files stay.
+
 ## Limits
 
 - x86_64 with UEFI, Secure Boot off for the install. The installer can [set it up](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#secure-boot) with keys made on the machine. See [Hardware](docs/hardware.md) for what's been tested.
-- Installing wipes the whole disk, and reinstalling wipes it again, `/persist` included. Make a [backup](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) first. Steam's folder, with the saves games keep in it, and Podman volumes aren't in the backups unless you add them. No dual boot.
+- Reinstalling wipes `/persist` too, where everything kept is. Steam's folder, with the saves games keep in it, and Podman volumes aren't in the [backups](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/backup.md) unless you add them.
 - One user per machine.
 - Suspend works; hibernation doesn't.
 - The disk unlocks with a passphrase. Once Secure Boot is on, the config can add the TPM and a PIN ([TPM unlock](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/security.md#tpm-unlock)).
-- It's opinionated: one dark theme, Ghostty and zsh by default. Changing them takes a module of your own ([appearance](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/appearance.md)).
+- It's opinionated: one dark theme, Ghostty and zsh by default. Changing them takes a module of your own ([appearance](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/appearance.md)). The colours are in its [palette](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/palette.md).
 
 ## Before you install
 
@@ -119,6 +129,18 @@ The screens come in this order:
 
 It detects the rest of your hardware once the disk is mounted. When it's done, remove the ISO and reboot.
 
+### If it stops
+
+Until you type the disk's name on the last screen, nothing is written, so you can leave and start again. After that:
+
+- The screen says which step failed, with the last error. The whole log is `/tmp/ephemeral-install.log`.
+- **Try again** keeps your answers and formats the disk again from the start. If you closed the screens and came back, the answers are gone and you start over. You can also change an answer, read the full log, or open a shell.
+- [Troubleshooting](docs/troubleshooting.md) has the known causes, and what to put in a report.
+
+### First boot
+
+Type the passphrase at the snowflake, then log in. The first boot takes a little longer than later ones. [The first hour](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/docs/first-hour.md) says what to do next, backups first.
+
 ### In a VM
 
 Use UEFI with Secure Boot off and a VirtIO disk (`/dev/vda`). 64 GB of disk and 8 GB of RAM is plenty. The boot splash can look odd on virtual GPUs; unlocking still works.
@@ -146,6 +168,13 @@ ephemeral update --as-installed
 `ephemeral setup` changes what's installed: the profile, OpenSnitch, the SSH agent and where DNS goes. After a small install, run it to get the full system. The [config's README](https://github.com/the-wittch/ephemeral-nixos-config#setup) covers the rest, including `ephemeral apps` for apps.
 
 ## How it works
+
+```text
+disk ─ ESP (/boot, 1G)
+     └ LUKS2 ─ btrfs: root, root-blank, nix, persist, log, swap
+```
+
+At every boot `root` starts again from `root-blank`, which is empty. `/home` and the kept paths are on `persist`. The previous `/` can still be looked at until the next boot, or for about a day. Machine details (hostname, user, disk, desktop) are in `settings.json`, which is gitignored; the login password's hash is in `/persist/passwords/`, never in the flake.
 
 This repo is the installer and nothing else. Its `flake.nix` is the machine flake that gets installed to `/persist/etc/nixos`:
 
