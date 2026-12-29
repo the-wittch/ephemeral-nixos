@@ -2,6 +2,19 @@
 
 Breaking changes are listed first in each release, with what to do about them. Releases before 3.0.0 aren't listed.
 
+## 3.25.2
+
+### Breaking
+
+- `ALLOW_SAME_PARTLABELS` is gone. Partitions are formatted by their labels, so with another disk from an earlier Ephemeral Nix install attached, that disk could be the one written to. Detach it while installing.
+
+### Fixed
+
+- Going back out of the options with esc could leave Control D picked without a resolver id, and the new system without DNS. The review now asks for what's missing before it installs, for your own DNS servers, SSH agent and a server's keys too, and `install.sh` checks it again.
+- A passphrase or password longer than 128 characters was cut short without a word. Up to 511 bytes are taken, and a longer one is refused.
+- `ephemeral-install --answers` refuses a language or time zone that doesn't exist before the disk is erased.
+- `install.sh` run through a link to its folder, as from `/etc/ephemeral-nixos` on the ISO, couldn't read its menus.
+
 ## 3.25.1
 
 ### Changed

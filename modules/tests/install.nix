@@ -91,7 +91,11 @@ in
             virtualisation = {
               diskImage = "./target.qcow2";
               diskSize = 20 * 1024;
-              emptyDiskImages = [ 2048 ];
+              emptyDiskImages = [
+                2048
+                # another disk in the machine, which the install must not write to
+                64
+              ];
               rootDevice = "/dev/vdb";
               fileSystems."/".autoFormat = true;
               useEFIBoot = true;
@@ -166,6 +170,20 @@ in
               installer.fail("findmnt /mnt")
               installer.fail("test -e /run/ephemeral-install.state")
 
+          with subtest("another disk with an earlier install's partition name stops the install, whatever is set"):
+              installer.succeed("sgdisk --new=1:0:0 --change-name=1:disk-main-luks /dev/vdc && udevadm settle")
+              installer.succeed("dd if=/dev/urandom of=/dev/vdc1 bs=1M count=8 conv=fsync status=none")
+              other = installer.succeed("sha256sum < /dev/vdc")
+              installer.fail("ALLOW_SAME_PARTLABELS=1 ephemeral-install --answers ${answersFile} >&2")
+              installer.succeed("grep -qF '/dev/vdc has partitions from an earlier Ephemeral Nix install' /tmp/ephemeral-install.log")
+              installer.succeed(
+                  "env ALLOW_SAME_PARTLABELS=1 bash -c 'source /etc/ephemeral-nixos/scripts/common.sh; ! (validate_partlabels /dev/vda)'"
+              )
+              assert installer.succeed("dd if=/dev/vda bs=1M count=64 status=none | sha256sum") == before, "the disk changed"
+              assert installer.succeed("sha256sum < /dev/vdc") == other, "the other disk changed"
+              installer.succeed("sgdisk --change-name=1:other /dev/vdc && udevadm settle")
+              other = installer.succeed("sha256sum < /dev/vdc")
+
           with subtest("a server without SSH keys is refused before anything starts"):
               before = installer.succeed("cat /run/ephemeral-install/pid")
               out = installer.fail("ephemeral-install --answers ${answersNoKeys} 2>&1")
@@ -190,6 +208,9 @@ in
               assert setup_mode() == "1", "the installer VM's firmware isn't in Setup Mode"
               installer.succeed("install -D -m 0600 ${wifi} /etc/NetworkManager/system-connections/home.nmconnection")
               installer.succeed("ephemeral-install --answers ${answersFile} >&2")
+
+          with subtest("the other disk is as it was"):
+              assert installer.succeed("sha256sum < /dev/vdc") == other, "the install wrote to /dev/vdc"
 
           # the config checks Limine's signature during the install, so the install passing covers that
           with subtest("with secureBoot, the keys are made on /persist and put in the firmware"):

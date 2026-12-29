@@ -9,7 +9,8 @@ source "$SCRIPT_DIR/common.sh"
 [[ $EUID -eq 0 ]] || die "run as root"
 require_uefi
 
-FLAKE_ROOT=$(cd "$(dirname "$SCRIPT_DIR")" && pwd)
+# without links, which nix won't follow in a path: flake
+FLAKE_ROOT=$(cd "$(dirname "$SCRIPT_DIR")" && pwd -P)
 cd "$FLAKE_ROOT"
 
 command -v nix >/dev/null || die "nix not found"
@@ -308,6 +309,8 @@ if [[ -n $CONTROLD_RESOLVER ]]; then
     in if builtins.match rule (builtins.getEnv "S_ID") != null then "ok" else "no"
   ')
   [[ $verdict == ok ]] || die "the Control D resolver id is only letters, digits, - and _, as in your Control D dashboard; the one given has something else in it"
+elif grep -q '^  "encryptedDns": "controld"' settings.json; then
+  die "Control D needs your resolver id; without it the new system would have no DNS. Nothing was changed"
 fi
 
 # a mistake in the config would otherwise only show once the disk is erased

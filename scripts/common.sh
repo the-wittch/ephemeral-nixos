@@ -349,8 +349,9 @@ check_before_erase() {
   check_disk_identity "$1" "$2"
 }
 
-# The new system finds its partitions by these labels, so another disk that has them, from an
-# earlier install, can be the one it unlocks and boots.
+# disko formats the partitions by these labels, and the new system finds them by them, so another
+# disk that has them, from an earlier install, can be the one that's formatted or booted. There's
+# no override: nothing else says which of the two disks is written to.
 validate_partlabels() {
   local disk others
   disk=$(realpath "$1")
@@ -359,8 +360,8 @@ validate_partlabels() {
     lsblk -nrpo PKNAME,PARTLABEL | awk -v disk="$disk" \
       '($2 == "disk-main-ESP" || $2 == "disk-main-luks") && $1 != disk { print $1 }' | sort -u | paste -sd ' '
   ) || die "lsblk can't read the partition labels"
-  [[ -z $others ]] || [[ ${ALLOW_SAME_PARTLABELS:-} == 1 ]] ||
-    die "$others has partitions from an earlier Ephemeral Nix install, with the labels the new system boots by, so it could start the old one. Detach it while installing, or set ALLOW_SAME_PARTLABELS=1"
+  [[ -z $others ]] ||
+    die "$others has partitions from an earlier Ephemeral Nix install, with the labels that are formatted and booted by, so it could be erased, or started instead of the new one. Detach it while installing"
 }
 
 # disko leaves a LUKS header it finds alone. The wipe before it covers the partitions on the disk,

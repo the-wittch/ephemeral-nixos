@@ -112,18 +112,54 @@ func TestAnswersFileReadableByOthers(t *testing.T) {
 	}
 }
 
+func TestALongPassphraseIsRefusedNotCut(t *testing.T) {
+	long := strings.Repeat("a1", 256)
+	if checkPassphrase(long, "") == nil || checkPassword(long, "") == nil {
+		t.Error("512 bytes were accepted")
+	}
+	in := newSecret()
+	in.SetValue(long[:300])
+	if in.Value() != long[:300] {
+		t.Errorf("a passphrase of 300 characters was cut to %d", len(in.Value()))
+	}
+	in.SetValue(long + long)
+	if checkPassphrase(in.Value(), "") == nil {
+		t.Errorf("one of 1024 was cut to %d and accepted", len(in.Value()))
+	}
+}
+
+func TestAnswersNeedARealLanguageAndTimeZone(t *testing.T) {
+	dir := t.TempDir()
+	zones := filepath.Join(dir, "zoneinfo")
+	if err := os.MkdirAll(filepath.Join(zones, "Europe", "Berlin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "locales"), []byte("de_DE.UTF-8/UTF-8 \\\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := defaultAnswers()
+	a.Locale, a.Timezone = "de_DE.UTF-8", "Europe/Berlin"
+	if err := a.checkRegion(dir, zones); err != nil {
+		t.Errorf("real ones were refused: %v", err)
+	}
+	a.Locale, a.Timezone = "xx_YY.UTF-8", "Europe/Atlantis"
+	err := a.checkRegion(dir, zones)
+	if err == nil || !strings.Contains(err.Error(), "xx_YY") || !strings.Contains(err.Error(), "Atlantis") {
+		t.Errorf("made-up ones: %v", err)
+	}
+}
+
 func TestInheritedOverridesArentPassedOn(t *testing.T) {
 	for _, key := range []string{"FORCE_DISK", "ALLOW_DISK_IN_USE", "ALLOW_INSTALLER_IMAGE", "ALLOW_STORAGE_MEMBER"} {
 		t.Setenv(key, "1")
 	}
-	t.Setenv("ALLOW_SAME_PARTLABELS", "1")
 	t.Setenv("HARDWARE_CONFIG", "/tmp/evil.nix")
 	t.Setenv("EPHEMERAL_KEEP_ME", "yes")
 	a := defaultAnswers()
 	a.Disk = "/dev/vda"
 	env := a.env("/run/settings.json")
 	for _, kv := range env {
-		for _, key := range []string{"FORCE_DISK=", "ALLOW_DISK_IN_USE=", "ALLOW_INSTALLER_IMAGE=", "ALLOW_STORAGE_MEMBER=", "ALLOW_SAME_PARTLABELS=", "HARDWARE_CONFIG="} {
+		for _, key := range []string{"FORCE_DISK=", "ALLOW_DISK_IN_USE=", "ALLOW_INSTALLER_IMAGE=", "ALLOW_STORAGE_MEMBER=", "HARDWARE_CONFIG="} {
 			if strings.HasPrefix(kv, key) {
 				t.Errorf("%s reached install.sh from the installer's own environment", kv)
 			}

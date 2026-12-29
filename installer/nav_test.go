@@ -926,7 +926,8 @@ func TestTheReviewShowsTheAppsThatAreInstalled(t *testing.T) {
 			return edit(t, m, stDesktop, down, down, enter)
 		}, "3: Firefox, GNOME Tweaks, htop", "firefox tweaks htop"},
 		{"no desktop", tick("zed"), func(t *testing.T, m model) model {
-			m.a.Desktop = "none"
+			m.a.Desktop, m.a.Server = "none", true
+			m.a.SSHKeys = []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexample alice@laptop"}
 			return m
 		}, "1: htop", "htop"},
 		{"the small install", tick("zed"), func(t *testing.T, m model) model {
@@ -1067,6 +1068,66 @@ func TestReviewWontStartWithoutThePassphrase(t *testing.T) {
 	wantStep(t, m, stSecrets)
 	m = press(t, m, typed("correct horse"), tab, typed("correct horse"), tab, typed("pw"), tab, typed("pw"), enter)
 	wantStep(t, m, stReview)
+}
+
+// esc leaves the options without the check enter makes
+func TestReviewWontStartWithAnUnfinishedOption(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*answers)
+		want stepID
+	}{
+		{"Control D without an id", func(a *answers) { a.DNS = "controld" }, stOptions},
+		{"own DNS without servers", func(a *answers) { a.DNS = "custom" }, stOptions},
+		{"own SSH agent without a socket", func(a *answers) { a.SSHAgent = "custom" }, stOptions},
+		{"no desktop and not a server", func(a *answers) { a.Desktop = "none" }, stServer},
+		{"the small install, which leaves the options out", func(a *answers) { a.Profile, a.DNS = "minimal", "controld" }, stInstalling},
+	} {
+		m := toInstallType(t, newTestModel(t))
+		m = toReviewFromMachine(t, press(t, m, enter, enter, enter))
+		c.set(&m.a)
+		if m.reviewFocus == 0 {
+			m = press(t, m, tab)
+		}
+		m = press(t, m, typed("nvme0n1"), enter)
+		if m.step != c.want {
+			t.Errorf("%s: went to %q, want %q", c.name, stepName[m.step], stepName[c.want])
+		}
+		if c.want != stInstalling && m.problem() == "" {
+			t.Errorf("%s: doesn't say why", c.name)
+		}
+		if c.want == stInstalling {
+			waitForEnd(t, m)
+		}
+	}
+}
+
+func TestLeavingTheOptionsWithEscIsCaughtAtTheReview(t *testing.T) {
+	m := toInstallType(t, newTestModel(t))
+	m = toReviewFromMachine(t, press(t, m, enter, enter, enter))
+	m = press(t, pickReviewLine(t, m, stOptions), enter)
+	for m.optRow() != optDNS {
+		m = press(t, m, down)
+	}
+	for m.a.DNS != "controld" {
+		m = press(t, m, right)
+	}
+	m = press(t, m, esc)
+	wantStep(t, m, stReview)
+	if m.reviewFocus == 0 {
+		m = press(t, m, tab)
+	}
+	m = press(t, m, typed("nvme0n1"), enter)
+	wantStep(t, m, stOptions)
+	m = press(t, m, enter)
+	if m.optRow() != optControlDID {
+		t.Errorf("enter should go to the empty field, got row %v", m.optRow())
+	}
+	m = press(t, m, typed("abcd1234"), enter)
+	wantStep(t, m, stReview)
+	if m.a.ControlDID != "abcd1234" {
+		t.Errorf("resolver id: %q", m.a.ControlDID)
+	}
 }
 
 func TestPassphraseScreenNamesTheLayout(t *testing.T) {
