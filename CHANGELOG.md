@@ -15,6 +15,10 @@ Breaking changes are listed first in each release, with what to do about them. R
 - `ephemeral-install --answers` refuses a language or time zone that doesn't exist before the disk is erased.
 - `install.sh` run through a link to its folder, as from `/etc/ephemeral-nixos` on the ISO, couldn't read its menus.
 
+### Changed
+
+- New installs get config [v7.3.3](https://github.com/the-wittch/ephemeral-nixos-config/blob/main/CHANGELOG.md).
+
 ## 3.25.1
 
 ### Changed
